@@ -1,1005 +1,810 @@
--- ================================================================
--- UNIVERSAL HUB - HITBOX & KILL AURA EDITION
--- GỘP TOÀN BỘ: Player, Combat, Aim (smoothness, tia đỏ, hitbox),
--- Hitbox (hiển thị, tăng kích thước, màu, trong suốt),
--- Kill Aura (tự động tấn công, phạm vi, tốc độ, sát thương),
--- Teleport, ESP, Misc.
--- F5 mở/đóng menu. Hơn 1000 dòng.
--- ================================================================
+--[[
+  Aero Hub Rayfield Gộp — FPS Boost + Smart FPS + Aim Assist + Bring Magnet + Playlist 50 bài + Auto Egg
+  Luau, dán vào executor rồi Execute.
+]]
 
--- ===== LOAD RAYFIELD UI =====
-local Rayfield = nil
-local success, err = pcall(function()
-    Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
-end)
-if not success or not Rayfield then
-    pcall(function()
-        Rayfield = loadstring(game:HttpGet('https://raw.githubusercontent.com/UI-Interface/CustomFIeld/main/RayField.lua'))()
-    end)
-end
-if not Rayfield then
-    warn("Không thể load Rayfield UI. Kiểm tra kết nối mạng.")
-    return
-end
+if not game:IsLoaded() then game.Loaded:Wait() end
 
--- ===== BIẾN TOÀN CỤC =====
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local VirtualUser = game:GetService("VirtualUser")
-local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+---------------------------------------------------------------- RAYFIELD
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
--- ===== LẤY CHARACTER =====
-local function GetCharacter()
-    return LocalPlayer.Character
-end
-local function GetHumanoid()
-    local c = GetCharacter()
-    return c and c:FindFirstChild("Humanoid")
-end
-local function GetRootPart()
-    local c = GetCharacter()
-    return c and c:FindFirstChild("HumanoidRootPart")
-end
-
--- ===== TẠO WINDOW =====
 local Window = Rayfield:CreateWindow({
-    Name = "UNIVERSAL HUB",
-    LoadingTitle = "Đang tải...",
-    LoadingSubtitle = "by nhatanh Dev",
+    Name = "Aero Hub Rayfield",
+    LoadingTitle = "Aero Hub đang tải...",
+    LoadingSubtitle = "FPS + Aim + Bring + Nhạc + Egg",
     ConfigurationSaving = {
         Enabled = true,
-        FolderName = "UniversalHubHitbox",
-        FileName = "Settings"
+        FolderName = "AeroHub",
+        FileName = "AeroHubConfig",
     },
-    Discord = { Enabled = false, Invite = "", RememberJoins = false },
     KeySystem = false,
-    KeySettings = {
-        Title = "Key System",
-        Subtitle = "Nhập key",
-        Note = "Liên hệ admin",
-        FileName = "Key",
-        SaveKey = true,
-        GrabKeyFromSite = false,
-        Key = {"free"}
-    }
 })
 
--- ===== TẠO TAB =====
-local PlayerTab = Window:CreateTab("👤 Người chơi", 4483362458)
-local CombatTab = Window:CreateTab("⚔️ Chiến đấu", 4483362458)
-local AimTab = Window:CreateTab("🎯 Aim", 4483362458)
-local HitboxTab = Window:CreateTab("📦 Hitbox", 4483362458)   -- Tab mới cho Hitbox & Kill Aura
-local TeleportTab = Window:CreateTab("🚀 Dịch chuyển", 4483362458)
-local ESPTab = Window:CreateTab("👁️ ESP", 4483362458)
-local MiscTab = Window:CreateTab("⚙️ Tùy chỉnh", 4483362458)
+local TabFps   = Window:CreateTab("FPS", nil)
+local TabAim   = Window:CreateTab("Aim", nil)
+local TabBring = Window:CreateTab("Bring", nil)
+local TabEgg   = Window:CreateTab("Egg", nil)
+local TabMusic = Window:CreateTab("Nhạc", nil)
 
--- ================================================================
--- TAB NGƯỜI CHƠI (giữ nguyên)
--- ================================================================
-local PlayerSection = PlayerTab:CreateSection("Điều khiển nhân vật")
+---------------------------------------------------------------- SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
-PlayerTab:CreateSlider({
-    Name = "Tốc độ di chuyển",
-    Range = {16, 250},
-    Increment = 1,
-    Suffix = "Speed",
-    CurrentValue = 16,
-    Flag = "WalkSpeed",
-    Callback = function(Value)
-        local hum = GetHumanoid()
-        if hum then hum.WalkSpeed = Value end
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+---------------------------------------------------------------- CONFIG
+local Config = {
+    MusicFile = "wrongtimes.mp3",
+    MusicVolume = 0.5,
+    FpsCap = 60,
+    BoostPerFrame = 120,
+    StripMeshTexture = false,
+    AimFov = 35,
+    AimSmooth = 0.35,
+    AimTargetPart = "Head",
+}
+
+---------------------------------------------------------------- PLAYLIST
+local TRACKS = {
+    { "Funk", "134780611079095" },
+    { "Trung", "108296721251595" },
+    { "ElectroSouls", "84905694191715" },
+    { "V.A - Để Cho E Khóc", "132701548533944" },
+    { "Thu Cuối", "76930419630691" },
+    { "Ngày Em Đẹp Nhất", "88813570339536" },
+    { "Trouble is a friend - Tilo", "103449234987017" },
+    { "Trả Cho Anh", "110396752508363" },
+    { "Đếm Cừu - M.Phuc Remix", "98824297515898" },
+    { "VinaGang - Long Nhật Remix", "89929846072758" },
+    { "Mặt Seo Remix", "135688709120299" },
+    { "Tuan Khang - Người Đến Sau - Future Remix", "114580872442958" },
+    { "911 Remix", "81496810882964" },
+    { "Chuối Ngày Vắng Em", "106220741761381" },
+    { "Proud of U", "93600104116531" },
+    { "2 Giờ - MCK", "79139228615058" },
+    { "Tâm Trí Lang Thang", "90001061232080" },
+    { "Amee - Trái Đất Yêu Mặt Trời", "140553267266985" },
+    { "(Nhạc Trung) - Hoạ Tầm Remix", "91771428990858" },
+    { "Kiếp Đỏ Đen Ver Nữ", "138697179088958" },
+    { "Rằng Em Mãi Ở Bên - Thái Hoàng Remix", "139938847158295" },
+    { "Không thấy ngày về", "133766694850698" },
+    { "Có Giang Tinh - Ben Heniken", "103038059531764" },
+    { "Cùng Anh - Jet", "71716020610625" },
+    { "HoodTrap - Tiên Nữ Tên Thi", "119526323504077" },
+    { "Mắt Anh Rồi", "118574601343022" },
+    { "Lạc Trốn Hồng Trần", "116260601379194" },
+    { "Cứ Thế Mong Chờ", "73423580532746" },
+    { "Badtrip - MCK", "125641435307802" },
+    { "Rap Chấm Thôi", "136857300614620" },
+    { "Bông Phù Hoa", "81679925204993" },
+    { "Nam Cường - Bay Giữa Ngân Hà Ver Nữ", "108489824967641" },
+    { "Lỡ Duyên Kiếp Này", "111262378215639" },
+    { "Vạn Vật Thay Đổi Vật Chất Lên Ngôi", "108477308631109" },
+    { "(Nhạc Tục) Anh là vợ địch", "110404768256690" },
+    { "Bốc Bát Họ - Bình Gold", "11289769787778" },
+    { "Không Thời Gian - Dương Domic", "113675312413032" },
+    { "Chân Tình", "90077525062812" },
+    { "(Tây) Đồ Tốc Remix", "108314891744338" },
+    { "Cô Độc Vương", "89965851084527" },
+    { "Trúc Xinh - Hoàng Minh Remix", "119165216580381" },
+    { "Lỗi Lầm Mang Đi", "121746567939924" },
+    { "Chí Khí (Voice Bản Tuyên Ngôn Độc Lập)", "72995012967392" },
+    { "Hối Hận Trong Anh - Ben Heniken", "80415307715259" },
+    { "Phố Cũ Còn Anh", "107810773290624" },
+    { "Chỉ là Giấc Mơ(kbtphaik) - Thái Hoàng", "121051113937228" },
+    { "Hà Nội Xin Fix", "137561742869754" },
+    { "Phương Trình Jolibe - Mắt", "128774028457493" },
+    { "Điều Anh Biết - Chí Dân", "104966265284023" },
+    { "Halloween Final - Wiu", "83245153569173" },
+}
+
+local trackNames = {}
+for i = 1, #TRACKS do trackNames[i] = TRACKS[i][1] end
+
+local function parseAssetId(text)
+    text = tostring(text or ""):match("^%s*(.-)%s*$")
+    local id = text:match("^(%d+)$") or text:match("^rbxassetid://(%d+)$") or text:match("/library/(%d+)")
+        or text:match("/asset/(%d+)")
+    if id and id:match("[1-9]") then return id end
+end
+
+---------------------------------------------------------------- FPS BOOSTER
+local Booster = { on = false, gen = 0, saved = {}, queue = {}, head = 1 }
+local DISABLE = {
+    ParticleEmitter = true, Trail = true, Beam = true, Smoke = true, Fire = true, Sparkles = true,
+    PointLight = true, SpotLight = true, SurfaceLight = true, BlurEffect = true, SunRaysEffect = true,
+    ColorCorrectionEffect = true, BloomEffect = true, DepthOfFieldEffect = true, Clouds = true,
+}
+
+local function setProp(obj, prop, value, record)
+    local ok, old = pcall(function() return obj[prop] end)
+    if not ok or old == value then return end
+    local written = pcall(function() obj[prop] = value end)
+    if written and record then
+        local entry = Booster.saved[obj]
+        if not entry then entry = {}; Booster.saved[obj] = entry end
+        if entry[prop] == nil then entry[prop] = old end
     end
-})
+end
 
-PlayerTab:CreateSlider({
-    Name = "Sức bật",
-    Range = {50, 500},
-    Increment = 5,
-    Suffix = "Jump",
-    CurrentValue = 50,
-    Flag = "JumpPower",
-    Callback = function(Value)
-        local hum = GetHumanoid()
-        if hum then hum.JumpPower = Value end
+local function optimize(obj, record)
+    local class = obj.ClassName
+    if DISABLE[class] then
+        setProp(obj, "Enabled", false, record)
+    elseif class == "Decal" or class == "Texture" then
+        setProp(obj, "Transparency", 1, record)
+    elseif class == "Explosion" then
+        setProp(obj, "Visible", false, record)
+    elseif class == "Atmosphere" then
+        setProp(obj, "Density", 0, record)
+        setProp(obj, "Haze", 0, record)
+        setProp(obj, "Glare", 0, record)
+    elseif class ~= "Terrain" and obj:IsA("BasePart") then
+        setProp(obj, "Material", Enum.Material.SmoothPlastic, record)
+        setProp(obj, "Reflectance", 0, record)
+        setProp(obj, "CastShadow", false, record)
+        if class == "MeshPart" and Config.StripMeshTexture then setProp(obj, "TextureID", "", record) end
     end
-})
+end
 
--- Fly
-local flyEnabled = false
-local flyBodyVelocity = nil
-local flyConnection = nil
-PlayerTab:CreateToggle({
-    Name = "Bay (WASD + Space/Shift)",
-    CurrentValue = false,
-    Flag = "Fly",
-    Callback = function(State)
-        flyEnabled = State
-        if State then
-            local root = GetRootPart()
-            if not root then return end
-            flyBodyVelocity = Instance.new("BodyVelocity")
-            flyBodyVelocity.Velocity = Vector3.new(0,0,0)
-            flyBodyVelocity.MaxForce = Vector3.new(4000,4000,4000)
-            flyBodyVelocity.Parent = root
-            if flyConnection then flyConnection:Disconnect() end
-            flyConnection = RunService.Heartbeat:Connect(function()
-                if not flyEnabled or not flyBodyVelocity or not flyBodyVelocity.Parent then
-                    if flyBodyVelocity then flyBodyVelocity:Destroy() end
-                    return
-                end
-                local move = Vector3.new(0,0,0)
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + Vector3.new(0,0,-1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move + Vector3.new(0,0,1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move + Vector3.new(-1,0,0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + Vector3.new(1,0,0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0,1,0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then move = move + Vector3.new(0,-1,0) end
-                if move.Magnitude > 0 then
-                    flyBodyVelocity.Velocity = move.Unit * 60
-                else
-                    flyBodyVelocity.Velocity = Vector3.new(0,0,0)
-                end
-            end)
-        else
-            if flyBodyVelocity then flyBodyVelocity:Destroy() end
-            if flyConnection then flyConnection:Disconnect() end
+local function boosterApply()
+    Booster.gen = Booster.gen + 1
+    local gen = Booster.gen
+    Booster.on = true
+    pcall(function() setProp(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01, true) end)
+    if setfpscap then pcall(setfpscap, Config.FpsCap) end
+    setProp(Lighting, "GlobalShadows", false, true)
+    setProp(Lighting, "FogEnd", 9e9, true)
+    setProp(Lighting, "EnvironmentDiffuseScale", 0, true)
+    setProp(Lighting, "EnvironmentSpecularScale", 0, true)
+    local terrain = Workspace:FindFirstChildOfClass("Terrain")
+    if terrain then
+        setProp(terrain, "WaterWaveSize", 0, true)
+        setProp(terrain, "WaterWaveSpeed", 0, true)
+        setProp(terrain, "WaterReflectance", 0, true)
+    end
+    task.spawn(function()
+        for _, container in ipairs({ Lighting, Workspace }) do
+            local list = container:GetDescendants()
+            for i = 1, #list do
+                if gen ~= Booster.gen then return end
+                pcall(optimize, list[i], true)
+                if i % 400 == 0 then task.wait() end
+            end
+        end
+    end)
+end
+
+local function boosterRestore()
+    Booster.gen = Booster.gen + 1
+    Booster.on = false
+    Booster.queue, Booster.head = {}, 1
+    for obj, props in pairs(Booster.saved) do
+        for prop, value in pairs(props) do
+            pcall(function() obj[prop] = value end)
         end
     end
-})
+    Booster.saved = {}
+end
 
--- Noclip
-local noclipEnabled = false
-PlayerTab:CreateToggle({
-    Name = "Noclip (xuyên tường)",
-    CurrentValue = false,
-    Flag = "Noclip",
-    Callback = function(State)
-        noclipEnabled = State
+Workspace.DescendantAdded:Connect(function(obj) if Booster.on then Booster.queue[#Booster.queue + 1] = obj end end)
+Lighting.ChildAdded:Connect(function(obj) if Booster.on then Booster.queue[#Booster.queue + 1] = obj end end)
+RunService.Heartbeat:Connect(function()
+    if not Booster.on then return end
+    local queue = Booster.queue
+    local last = math.min(#queue, Booster.head + Config.BoostPerFrame - 1)
+    for i = Booster.head, last do
+        local obj = queue[i]; queue[i] = false
+        pcall(optimize, obj, false)
     end
-})
-RunService.Stepped:Connect(function()
-    if noclipEnabled then
-        local c = GetCharacter()
-        if c then
-            for _, part in ipairs(c:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CanCollide = false
+    Booster.head = last + 1
+    if Booster.head > #queue then Booster.queue, Booster.head = {}, 1 end
+end)
+
+---------------------------------------------------------------- SMART FPS
+local Smart = { on = false, hidden = setmetatable({}, { __mode = "k" }), c1 = nil, c2 = nil, c3 = nil }
+
+local function IsImportant(obj)
+    if not obj or not obj.Name then return false end
+    local name = string.lower(obj.Name)
+    local whitelist = { "baseplate", "spawnlocation", "floor", "ground", "sàn", "checkpoint", "teleport" }
+    for _, safeName in ipairs(whitelist) do
+        if name == safeName then return true end
+    end
+    if string.find(name, "floor") or string.find(name, "plate") then return true end
+    return false
+end
+
+local function smartOptimize(obj)
+    if not obj or not obj.Parent then return end
+    local protected = IsImportant(obj)
+    local parentProtected = obj.Parent and IsImportant(obj.Parent) or false
+    if obj:IsA("BasePart") or obj:IsA("MeshPart") then
+        pcall(function()
+            obj.Material = Enum.Material.SmoothPlastic
+            obj.CastShadow = false
+            obj.Reflectance = 0
+            if obj:IsA("MeshPart") and not protected then obj.TextureID = "" end
+        end)
+    elseif obj:IsA("ParticleEmitter") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
+        or obj:IsA("Trail") or obj:IsA("Beam") then
+        pcall(function() obj:Destroy() end)
+    elseif obj:IsA("Decal") or obj:IsA("Texture") then
+        if not parentProtected then pcall(function() obj:Destroy() end) end
+    end
+end
+
+local function smartStart()
+    if Smart.on then return end
+    Smart.on = true
+    task.spawn(function()
+        local list = Workspace:GetDescendants()
+        local count = 0
+        for _, obj in ipairs(list) do
+            if not Smart.on then return end
+            smartOptimize(obj)
+            count = count + 1
+            if count >= 150 then count = 0; RunService.Heartbeat:Wait() end
+        end
+    end)
+    Smart.c1 = Workspace.DescendantAdded:Connect(function(obj)
+        if LocalPlayer.Character and obj:IsDescendantOf(LocalPlayer.Character) then return end
+        smartOptimize(obj)
+    end)
+    pcall(function() Lighting.GlobalShadows = false; Lighting.Brightness = 1; Lighting.ClockTime = 12 end)
+    for _, effect in ipairs(Lighting:GetChildren()) do
+        if effect:IsA("BlurEffect") or effect:IsA("SunRaysEffect") or effect:IsA("BloomEffect")
+            or effect:IsA("DepthOfFieldEffect") then pcall(function() effect:Destroy() end) end
+    end
+    Smart.c2 = RunService.Heartbeat:Connect(function()
+        if not Smart.on then return end
+        local lpChar = LocalPlayer.Character
+        local lpRoot = lpChar and lpChar:FindFirstChild("HumanoidRootPart")
+        if not lpRoot then return end
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local char = player.Character
+                if char and char:FindFirstChild("HumanoidRootPart") then
+                    local distance = (char.HumanoidRootPart.Position - lpRoot.Position).Magnitude
+                    if distance > 250 then
+                        if char.Parent ~= nil then
+                            Smart.hidden[char] = char.Parent
+                            pcall(function() char.Parent = nil end)
+                        end
+                    else
+                        if char.Parent == nil and Smart.hidden[char] then
+                            pcall(function() char.Parent = Smart.hidden[char] end)
+                            Smart.hidden[char] = nil
+                        end
+                    end
                 end
             end
         end
+    end)
+    Smart.c3 = task.spawn(function()
+        while Smart.on do
+            task.wait(20)
+            if not Smart.on then return end
+            pcall(function() local _ = gcinfo(); settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+        end
+    end)
+end
+
+local function smartStop()
+    if not Smart.on then return end
+    Smart.on = false
+    if Smart.c1 then Smart.c1:Disconnect(); Smart.c1 = nil end
+    if Smart.c2 then Smart.c2:Disconnect(); Smart.c2 = nil end
+    if Smart.c3 then task.cancel(Smart.c3); Smart.c3 = nil end
+    for char, parent in pairs(Smart.hidden) do
+        if char and parent then pcall(function() char.Parent = parent end) end
+    end
+    Smart.hidden = setmetatable({}, { __mode = "k" })
+end
+
+---------------------------------------------------------------- AIM ASSIST
+local Aim = { on = false, target = nil, circle = nil }
+if Drawing and Drawing.new then
+    Aim.circle = Drawing.new("Circle")
+    Aim.circle.Thickness = 1.5
+    Aim.circle.Color = Color3.fromRGB(0, 255, 0)
+    Aim.circle.Filled = false
+    Aim.circle.Radius = Config.AimFov
+    Aim.circle.Visible = false
+end
+
+local function checkValidTarget(player)
+    if not player or not player.Character then return false end
+    local hum = player.Character:FindFirstChildOfClass("Humanoid")
+    local part = player.Character:FindFirstChild(Config.AimTargetPart)
+    if not hum or hum.Health <= 0 or not part then return false end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character, player.Character }
+    local origin = Camera.CFrame.Position
+    local dir = part.Position - origin
+    return Workspace:Raycast(origin, dir, params) == nil
+end
+
+local function getClosestPlayer()
+    local closest, shortest = nil, math.huge
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and checkValidTarget(player) then
+            local part = player.Character[Config.AimTargetPart]
+            local sp, on = Camera:WorldToViewportPoint(part.Position)
+            if on then
+                local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                if d <= Config.AimFov and d < shortest then closest, shortest = player, d end
+            end
+        end
+    end
+    return closest
+end
+
+RunService.RenderStepped:Connect(function()
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    if Aim.circle then
+        Aim.circle.Position = center
+        Aim.circle.Radius = Config.AimFov
+        Aim.circle.Visible = Aim.on
+    end
+    if not Aim.on then return end
+    if Aim.target then
+        if checkValidTarget(Aim.target) then
+            local part = Aim.target.Character[Config.AimTargetPart]
+            local sp, on = Camera:WorldToViewportPoint(part.Position)
+            if on then
+                if (Vector2.new(sp.X, sp.Y) - center).Magnitude > Config.AimFov then Aim.target = nil end
+            else Aim.target = nil end
+        else Aim.target = nil end
+    end
+    if not Aim.target then Aim.target = getClosestPlayer() end
+    if Aim.target then
+        local pos = Aim.target.Character[Config.AimTargetPart].Position
+        Camera.CFrame = Camera.CFrame:Lerp(CFrame.lookAt(Camera.CFrame.Position, pos), Config.AimSmooth)
     end
 end)
 
--- ================================================================
--- TAB CHIẾN ĐẤU (giữ nguyên)
--- ================================================================
-local CombatSection = CombatTab:CreateSection("Tự động chiến đấu")
+---------------------------------------------------------------- BRING MAGNET
+local Bring = { on = false, active = {}, attach = nil, conn = nil }
 
--- Auto Click
-local autoClickEnabled = false
-local autoClickThread = nil
-CombatTab:CreateToggle({
-    Name = "Auto Click (liên tục)",
-    CurrentValue = false,
-    Flag = "AutoClick",
-    Callback = function(State)
-        autoClickEnabled = State
-        if State then
-            autoClickThread = task.spawn(function()
-                while autoClickEnabled do
-                    pcall(function()
-                        VirtualUser:ClickButton1()
-                    end)
-                    task.wait(0.05)
-                end
-            end)
-        else
-            if autoClickThread then
-                task.cancel(autoClickThread)
-                autoClickThread = nil
-            end
-        end
+local function cleanupBring()
+    for obj, data in pairs(Bring.active) do
+        if data[1] then data[1]:Destroy() end
+        if data[2] then data[2]:Destroy() end
     end
-})
+    table.clear(Bring.active)
+end
 
--- Aimbot cơ bản (có thể bật cùng với tab Aim)
-local aimbotBasicEnabled = false
-local aimbotBasicConnection = nil
-CombatTab:CreateToggle({
-    Name = "Aimbot cơ bản (không smooth)",
-    CurrentValue = false,
-    Flag = "AimbotBasic",
-    Callback = function(State)
-        aimbotBasicEnabled = State
-        if State then
-            if aimbotBasicConnection then aimbotBasicConnection:Disconnect() end
-            aimbotBasicConnection = RunService.Heartbeat:Connect(function()
-                if not aimbotBasicEnabled then return end
-                local root = GetRootPart()
-                if not root then return end
-                local target = nil
-                local minDist = 300
-                for _, player in ipairs(Players:GetPlayers()) do
-                    if player ~= LocalPlayer and player.Character then
-                        local tr = player.Character:FindFirstChild("HumanoidRootPart")
-                        local th = player.Character:FindFirstChild("Humanoid")
-                        if tr and th and th.Health > 0 then
-                            local dist = (root.Position - tr.Position).Magnitude
-                            if dist < minDist then
-                                target = tr
-                                minDist = dist
-                            end
-                        end
-                    end
-                end
-                if target then
-                    root.CFrame = CFrame.new(root.Position, target.Position)
-                end
-            end)
-        else
-            if aimbotBasicConnection then
-                aimbotBasicConnection:Disconnect()
-                aimbotBasicConnection = nil
-            end
-        end
+local function startBring()
+    if Bring.on then return end
+    Bring.on = true
+    if not Bring.attach then
+        Bring.attach = Instance.new("Attachment")
+        Bring.attach.Name = "MagnetTarget"
+        Bring.attach.Parent = Workspace.Terrain or Workspace
     end
-})
-
--- ================================================================
--- TAB AIM (nâng cao: smoothness, tia đỏ, hitbox)
--- ================================================================
-local AimSection = AimTab:CreateSection("Cài đặt Aim")
-
--- Biến điều khiển
-local AimSettings = {
-    Enabled = false,
-    Smoothness = 0.3,
-    ShowLaser = false,
-    HitboxMultiplier = 1.0,
-    TargetPart = "Head"  -- Head, HumanoidRootPart, Torso
-}
-local CurrentTarget = nil
-local LaserPart = nil
-local AimConnection = nil
-local HitboxConnection = nil
-local HitboxTargets = {} -- lưu các part đã mở rộng
-
--- Toggle bật/tắt Aim
-AimTab:CreateToggle({
-    Name = "Bật Aim (nâng cao)",
-    CurrentValue = false,
-    Flag = "AimAdvanced",
-    Callback = function(State)
-        AimSettings.Enabled = State
-        if State then
-            if AimConnection then AimConnection:Disconnect() end
-            AimConnection = RunService.Heartbeat:Connect(function()
-                if not AimSettings.Enabled then return end
-                local root = GetRootPart()
-                if not root then return end
-                -- Tìm mục tiêu gần nhất
-                local target = nil
-                local minDist = 300
-                for _, player in ipairs(Players:GetPlayers()) do
-                    if player ~= LocalPlayer and player.Character then
-                        local tr = player.Character:FindFirstChild(AimSettings.TargetPart)
-                        if not tr then tr = player.Character:FindFirstChild("HumanoidRootPart") end
-                        local th = player.Character:FindFirstChild("Humanoid")
-                        if tr and th and th.Health > 0 then
-                            local dist = (root.Position - tr.Position).Magnitude
-                            if dist < minDist then
-                                target = tr
-                                minDist = dist
-                            end
-                        end
-                    end
-                end
-                CurrentTarget = target
-                if target then
-                    -- Smoothness: nội suy CFrame
-                    local targetCF = CFrame.new(root.Position, target.Position)
-                    local smooth = AimSettings.Smoothness
-                    if smooth >= 1 then
-                        root.CFrame = targetCF
-                    else
-                        local current = root.CFrame
-                        local new = current:Lerp(targetCF, smooth)
-                        root.CFrame = new
-                    end
-                end
-            end)
-            -- Bắt đầu cập nhật laser và hitbox
-            UpdateLaserAndHitbox()
-        else
-            if AimConnection then AimConnection:Disconnect(); AimConnection = nil end
-            if LaserPart then LaserPart:Destroy(); LaserPart = nil end
-            -- Reset hitbox về kích thước cũ
-            ResetAllHitboxes()
-            if HitboxConnection then HitboxConnection:Disconnect(); HitboxConnection = nil end
-        end
-    end
-})
-
--- Slider Smoothness
-AimTab:CreateSlider({
-    Name = "Độ mượt (0.1 - 1.0)",
-    Range = {0.1, 1.0},
-    Increment = 0.05,
-    Suffix = "smooth",
-    CurrentValue = 0.3,
-    Flag = "AimSmoothness",
-    Callback = function(Value)
-        AimSettings.Smoothness = Value
-    end
-})
-
--- Dropdown chọn bộ phận nhắm
-AimTab:CreateDropdown({
-    Name = "Bộ phận nhắm",
-    Options = {"Head", "HumanoidRootPart", "Torso"},
-    CurrentOption = "Head",
-    Flag = "AimTargetPart",
-    Callback = function(Option)
-        AimSettings.TargetPart = Option
-    end
-})
-
--- Slider Hitbox Multiplier
-AimTab:CreateSlider({
-    Name = "Hệ số hitbox (1 - 5)",
-    Range = {1, 5},
-    Increment = 0.1,
-    Suffix = "x",
-    CurrentValue = 1.0,
-    Flag = "HitboxMultiplier",
-    Callback = function(Value)
-        AimSettings.HitboxMultiplier = Value
-        -- Cập nhật hitbox ngay nếu đang bật
-        if AimSettings.Enabled then
-            UpdateHitboxes()
-        end
-    end
-})
-
--- Toggle Laser (tia đỏ)
-AimTab:CreateToggle({
-    Name = "Hiển thị tia đỏ (Laser)",
-    CurrentValue = false,
-    Flag = "ShowLaser",
-    Callback = function(State)
-        AimSettings.ShowLaser = State
-        if State and AimSettings.Enabled then
-            CreateLaser()
-        else
-            if LaserPart then LaserPart:Destroy(); LaserPart = nil end
-        end
-    end
-})
-
--- Hàm tạo Laser
-function CreateLaser()
-    if LaserPart then LaserPart:Destroy() end
-    LaserPart = Instance.new("Part")
-    LaserPart.Name = "AimLaser"
-    LaserPart.BrickColor = BrickColor.new("Bright red")
-    LaserPart.Material = Enum.Material.Neon
-    LaserPart.Anchored = true
-    LaserPart.CanCollide = false
-    LaserPart.Transparency = 0.2
-    LaserPart.Size = Vector3.new(0.2, 0.2, 1)
-    LaserPart.Parent = Workspace
-    -- Cập nhật laser mỗi frame
-    local laserConnection = RunService.Heartbeat:Connect(function()
-        if not AimSettings.Enabled or not AimSettings.ShowLaser then
-            if LaserPart then LaserPart:Destroy(); LaserPart = nil end
-            laserConnection:Disconnect()
+    Bring.conn = RunService.Heartbeat:Connect(function()
+        if not Bring.on then
+            cleanupBring()
+            if Bring.conn then Bring.conn:Disconnect(); Bring.conn = nil end
             return
         end
-        local root = GetRootPart()
-        local target = CurrentTarget
-        if root and target then
-            local startPos = root.Position
-            local endPos = target.Position
-            local mid = (startPos + endPos) / 2
-            local distance = (startPos - endPos).Magnitude
-            LaserPart.Size = Vector3.new(0.2, 0.2, distance)
-            LaserPart.CFrame = CFrame.new(mid, endPos) * CFrame.Angles(math.rad(90), 0, 0)
-            LaserPart.Transparency = 0.2
-        else
-            if LaserPart then LaserPart.Transparency = 1 end
-        end
-    end)
-end
-
--- Hàm cập nhật hitbox (cho Aim)
-function UpdateHitboxes()
-    -- Reset hitboxes cũ
-    ResetAllHitboxes()
-    -- Áp dụng multiplier cho tất cả kẻ địch
-    local mult = AimSettings.HitboxMultiplier
-    if mult <= 1 then return end
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character then
-            local char = player.Character
-            for _, part in ipairs(char:GetChildren()) do
-                if part:IsA("BasePart") then
-                    local originalSize = part:GetAttribute("OriginalSize")
-                    if not originalSize then
-                        part:SetAttribute("OriginalSize", part.Size)
-                    else
-                        part.Size = originalSize * mult
-                    end
-                    table.insert(HitboxTargets, part)
+        local char = LocalPlayer.Character
+        if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+        local root = char.HumanoidRootPart
+        Bring.attach.WorldPosition = (root.CFrame + root.CFrame.LookVector * 12).Position
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and not obj.Anchored and not obj:IsDescendantOf(char) then
+                if (obj.Position - root.Position).Magnitude <= 20 and not Bring.active[obj] then
+                    local att = Instance.new("Attachment", obj)
+                    local ap = Instance.new("AlignPosition")
+                    ap.Mode = Enum.PositionAlignmentMode.OneAttachment
+                    ap.Attachment0 = att
+                    ap.AlignPosition = Bring.attach.WorldPosition
+                    ap.RigidityEnabled = false
+                    ap.MaxForce = 15000
+                    ap.Responsiveness = 15
+                    ap.Parent = obj
+                    Bring.active[obj] = { att, ap }
                 end
             end
         end
-    end
-end
-
-function ResetAllHitboxes()
-    for _, part in ipairs(HitboxTargets) do
-        if part and part.Parent then
-            local orig = part:GetAttribute("OriginalSize")
-            if orig then
-                part.Size = orig
+        for obj, data in pairs(Bring.active) do
+            if not obj or not obj.Parent or (obj.Position - root.Position).Magnitude > 25 then
+                if data[1] then data[1]:Destroy() end
+                if data[2] then data[2]:Destroy() end
+                Bring.active[obj] = nil
             end
-        end
-    end
-    HitboxTargets = {}
-end
-
--- Hàm kết hợp laser + hitbox
-function UpdateLaserAndHitbox()
-    if HitboxConnection then HitboxConnection:Disconnect() end
-    HitboxConnection = RunService.Heartbeat:Connect(function()
-        if AimSettings.Enabled then
-            UpdateHitboxes()
-            if AimSettings.ShowLaser then
-                if not LaserPart then CreateLaser() end
-            else
-                if LaserPart then LaserPart:Destroy(); LaserPart = nil end
-            end
-        else
-            ResetAllHitboxes()
-            if LaserPart then LaserPart:Destroy(); LaserPart = nil end
         end
     end)
 end
 
--- ================================================================
--- TAB HITBOX & KILL AURA (MỚI)
--- ================================================================
-local HitboxSection = HitboxTab:CreateSection("Hiển thị Hitbox")
+local function stopBring()
+    Bring.on = false
+    cleanupBring()
+    if Bring.conn then Bring.conn:Disconnect(); Bring.conn = nil end
+    if Bring.attach then Bring.attach:Destroy(); Bring.attach = nil end
+end
 
--- Biến cho Hitbox
-local HitboxSettings = {
-    Enabled = false,
-    Size = 4.0,           -- Kích thước ô vuông
-    Color = Color3.fromRGB(255, 0, 0),
-    Transparency = 0.5,
-    OnlyAlive = true,
+---------------------------------------------------------------- AUTO EGG (Throw An Egg Into Space)
+local EggAuto = {
+    perfect = false,
+    curl = false,
+    skyGift = false,
+    perfectConn = nil,
+    curlConn = nil,
+    curlConn2 = nil,
+    curlLoop = nil,
+    skyGiftLoop = nil,
+    clickedGifts = setmetatable({}, { __mode = "k" }),
+    lastCurlId = 0,
 }
 
-local HitboxParts = {} -- Lưu các part hitbox của từng người chơi
-local HitboxUpdateConnection = nil
-
--- Toggle hiển thị hitbox
-HitboxTab:CreateToggle({
-    Name = "Hiển thị hitbox đối phương",
-    CurrentValue = false,
-    Flag = "HitboxDisplay",
-    Callback = function(State)
-        HitboxSettings.Enabled = State
-        if State then
-            CreateAllHitboxes()
-            if HitboxUpdateConnection then HitboxUpdateConnection:Disconnect() end
-            HitboxUpdateConnection = RunService.Heartbeat:Connect(UpdateAllHitboxes)
-        else
-            DestroyAllHitboxes()
-            if HitboxUpdateConnection then
-                HitboxUpdateConnection:Disconnect()
-                HitboxUpdateConnection = nil
+local function startPerfect()
+    if EggAuto.perfect then return end
+    EggAuto.perfect = true
+    local ok = pcall(function()
+        local tossClient = LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("TossClient")
+        local Meter = require(tossClient:WaitForChild("ThrowMeter"))
+        local Runs = require(tossClient:WaitForChild("Runs"))
+        EggAuto.perfectConn = RunService.Heartbeat:Connect(function()
+            if not EggAuto.perfect then return end
+            if Meter.isOpen() then
+                local view = Runs.views and Runs.views[LocalPlayer.UserId]
+                local m = view and view.meterM
+                if typeof(m) == "number" and m >= 0.99 then
+                    pcall(Meter.stopNow)
+                end
             end
-        end
-    end
-})
-
--- Slider kích thước hitbox
-HitboxTab:CreateSlider({
-    Name = "Kích thước hitbox (ô vuông)",
-    Range = {1, 20},
-    Increment = 0.5,
-    Suffix = "studs",
-    CurrentValue = 4.0,
-    Flag = "HitboxSize",
-    Callback = function(Value)
-        HitboxSettings.Size = Value
-        if HitboxSettings.Enabled then
-            UpdateAllHitboxes()
-        end
-    end
-})
-
--- Color Picker
-HitboxTab:CreateColorPicker({
-    Name = "Màu sắc hitbox",
-    Flag = "HitboxColor",
-    CurrentColor = Color3.fromRGB(255, 0, 0),
-    Callback = function(Color)
-        HitboxSettings.Color = Color
-        if HitboxSettings.Enabled then
-            UpdateAllHitboxes()
-        end
-    end
-})
-
--- Transparency Slider
-HitboxTab:CreateSlider({
-    Name = "Độ trong suốt",
-    Range = {0, 1},
-    Increment = 0.05,
-    Suffix = "alpha",
-    CurrentValue = 0.5,
-    Flag = "HitboxTransparency",
-    Callback = function(Value)
-        HitboxSettings.Transparency = Value
-        if HitboxSettings.Enabled then
-            UpdateAllHitboxes()
-        end
-    end
-})
-
--- Toggle chỉ hiển thị khi còn sống
-HitboxTab:CreateToggle({
-    Name = "Chỉ hiển thị khi còn sống",
-    CurrentValue = true,
-    Flag = "HitboxOnlyAlive",
-    Callback = function(State)
-        HitboxSettings.OnlyAlive = State
-        if HitboxSettings.Enabled then
-            UpdateAllHitboxes()
-        end
-    end
-})
-
--- Hàm tạo hitbox cho một người chơi
-local function CreateHitboxForPlayer(player)
-    if player == LocalPlayer then return end
-    if not player.Character then return end
-    local char = player.Character
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    -- Xóa hitbox cũ nếu có
-    if HitboxParts[player] then
-        HitboxParts[player]:Destroy()
-        HitboxParts[player] = nil
-    end
-    local part = Instance.new("Part")
-    part.Name = "HitboxDisplay"
-    part.BrickColor = BrickColor.new(HitboxSettings.Color)
-    part.Material = Enum.Material.Neon
-    part.Anchored = true
-    part.CanCollide = false
-    part.Transparency = HitboxSettings.Transparency
-    part.Size = Vector3.new(HitboxSettings.Size, HitboxSettings.Size, HitboxSettings.Size)
-    part.Parent = Workspace
-    -- Cập nhật vị trí theo root của người chơi
-    local connection
-    connection = RunService.Heartbeat:Connect(function()
-        if not HitboxSettings.Enabled or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
-            if part then part:Destroy() end
-            if connection then connection:Disconnect() end
-            HitboxParts[player] = nil
-            return
-        end
-        local targetRoot = player.Character.HumanoidRootPart
-        if not targetRoot then return end
-        -- Nếu chỉ hiển thị khi còn sống
-        local hum = player.Character:FindFirstChild("Humanoid")
-        if HitboxSettings.OnlyAlive and hum and hum.Health <= 0 then
-            part.Transparency = 1
-        else
-            part.Transparency = HitboxSettings.Transparency
-        end
-        part.CFrame = targetRoot.CFrame
-        -- Cập nhật màu
-        part.Color = HitboxSettings.Color
+        end)
     end)
-    HitboxParts[player] = part
-    -- Lưu connection để cleanup
-    part:SetAttribute("Connection", connection)
+    if not ok then EggAuto.perfect = false end
 end
 
--- Hàm tạo tất cả hitbox
-local function CreateAllHitboxes()
-    for _, player in ipairs(Players:GetPlayers()) do
-        CreateHitboxForPlayer(player)
+local function stopPerfect()
+    EggAuto.perfect = false
+    if EggAuto.perfectConn then EggAuto.perfectConn:Disconnect(); EggAuto.perfectConn = nil end
+end
+
+local function startCurl()
+    if EggAuto.curl then return end
+    EggAuto.curl = true
+    local act
+    pcall(function()
+        act = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Act", 10)
+    end)
+    if not act then EggAuto.curl = false; return end
+    local function tryBoost()
+        if not EggAuto.curl then return end
+        if LocalPlayer:GetAttribute("Benching") ~= true then return end
+        local id = LocalPlayer:GetAttribute("CurlBubble")
+        if typeof(id) ~= "number" or id == 0 or id == EggAuto.lastCurlId then return end
+        EggAuto.lastCurlId = id
+        pcall(function() act:FireServer("curlBoost", id) end)
     end
-end
-
--- Hàm cập nhật tất cả hitbox (khi có thay đổi)
-local function UpdateAllHitboxes()
-    -- Xóa hitbox của người chơi không còn tồn tại hoặc đã rời
-    for player, part in pairs(HitboxParts) do
-        if not player or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
-            if part then part:Destroy() end
-            HitboxParts[player] = nil
+    EggAuto.curlConn = LocalPlayer:GetAttributeChangedSignal("CurlBubble"):Connect(tryBoost)
+    EggAuto.curlConn2 = LocalPlayer:GetAttributeChangedSignal("Benching"):Connect(tryBoost)
+    tryBoost()
+    EggAuto.curlLoop = task.spawn(function()
+        while EggAuto.curl do
+            task.wait(0.25)
+            tryBoost()
         end
-    end
-    -- Tạo mới cho người chơi chưa có
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-            if not HitboxParts[player] then
-                CreateHitboxForPlayer(player)
-            end
-        end
-    end
+    end)
 end
 
--- Hàm hủy tất cả hitbox
-local function DestroyAllHitboxes()
-    for player, part in pairs(HitboxParts) do
-        if part then
-            local conn = part:GetAttribute("Connection")
-            if conn then conn:Disconnect() end
-            part:Destroy()
-        end
-    end
-    HitboxParts = {}
+local function stopCurl()
+    EggAuto.curl = false
+    if EggAuto.curlConn then EggAuto.curlConn:Disconnect(); EggAuto.curlConn = nil end
+    if EggAuto.curlConn2 then EggAuto.curlConn2:Disconnect(); EggAuto.curlConn2 = nil end
+    if EggAuto.curlLoop then task.cancel(EggAuto.curlLoop); EggAuto.curlLoop = nil end
+    EggAuto.lastCurlId = 0
 end
 
--- Khi có người chơi mới vào, tạo hitbox
-Players.PlayerAdded:Connect(function(player)
-    if HitboxSettings.Enabled then
-        player.CharacterAdded:Connect(function()
-            task.wait(0.5)
-            CreateHitboxForPlayer(player)
+local function startSkyGift()
+    if EggAuto.skyGift then return end
+    EggAuto.skyGift = true
+    EggAuto.clickedGifts = setmetatable({}, { __mode = "k" })
+
+    local function clickAt(frame)
+        local pos = Vector2.new(0, 0)
+        pcall(function() pos = frame.AbsolutePosition + frame.AbsoluteSize / 2 end)
+        pcall(function()
+            VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+            VirtualInputManager:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
         end)
     end
-end)
 
--- ================================================================
--- KILL AURA (trong tab Hitbox)
--- ================================================================
-local KillAuraSection = HitboxTab:CreateSection("Kill Aura")
-
--- Biến Kill Aura
-local KillAuraSettings = {
-    Enabled = false,
-    Range = 30,
-    AttackSpeed = 0.5,   -- giây
-    WeaponType = "Melee", -- Melee, Gun, Sword
-    DamageMultiplier = 1.0,
-    AutoRotate = true,
-    TargetPart = "HumanoidRootPart",
-}
-local KillAuraConnection = nil
-local KillAuraThread = nil
-local KillAuraTarget = nil
-
--- Toggle Kill Aura
-HitboxTab:CreateToggle({
-    Name = "Bật Kill Aura (tự động tấn công)",
-    CurrentValue = false,
-    Flag = "KillAura",
-    Callback = function(State)
-        KillAuraSettings.Enabled = State
-        if State then
-            if KillAuraThread then task.cancel(KillAuraThread) end
-            KillAuraThread = task.spawn(function()
-                while KillAuraSettings.Enabled do
-                    pcall(function()
-                        local root = GetRootPart()
-                        if not root then task.wait(0.5) return end
-                        local target = nil
-                        local minDist = KillAuraSettings.Range
-                        for _, player in ipairs(Players:GetPlayers()) do
-                            if player ~= LocalPlayer and player.Character then
-                                local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
-                                local hum = player.Character:FindFirstChild("Humanoid")
-                                if targetRoot and hum and hum.Health > 0 then
-                                    local dist = (root.Position - targetRoot.Position).Magnitude
-                                    if dist < minDist then
-                                        target = player.Character
-                                        minDist = dist
-                                    end
-                                end
+    EggAuto.skyGiftLoop = task.spawn(function()
+        while EggAuto.skyGift do
+            local gui = LocalPlayer:FindFirstChild("PlayerGui")
+            local tossPresents = gui and gui:FindFirstChild("TossPresents")
+            if tossPresents then
+                for _, frame in ipairs(tossPresents:GetChildren()) do
+                    if frame:IsA("Frame") and frame.Name:match("^Present%d+$") then
+                        if frame.Visible ~= true then
+                            EggAuto.clickedGifts[frame] = nil
+                        elseif not EggAuto.clickedGifts[frame] then
+                            local button = frame:FindFirstChild("Button", true)
+                            if button then
+                                clickAt(frame)
+                                EggAuto.clickedGifts[frame] = true
                             end
                         end
-                        if target then
-                            KillAuraTarget = target
-                            -- Xoay về mục tiêu
-                            if KillAuraSettings.AutoRotate then
-                                local targetRoot = target:FindFirstChild("HumanoidRootPart")
-                                if targetRoot then
-                                    root.CFrame = CFrame.new(root.Position, targetRoot.Position)
-                                end
-                            end
-                            -- Tấn công
-                            local weapon = KillAuraSettings.WeaponType
-                            if weapon == "Melee" then
-                                VirtualUser:ClickButton1()
-                            elseif weapon == "Gun" then
-                                VirtualUser:ClickButton1() -- có thể là phím Q hoặc click
-                            elseif weapon == "Sword" then
-                                VirtualUser:ClickButton1()
-                            end
-                            -- Tùy chỉnh sát thương (nếu có thể)
-                            local hum = target:FindFirstChild("Humanoid")
-                            if hum and KillAuraSettings.DamageMultiplier ~= 1 then
-                                -- Giả sử game có biến damage, ta có thể nhân lên
-                                -- Thực tế cần tìm cách can thiệp, ở đây ta chỉ giả lập bằng cách gây thêm sát thương
-                                -- Ví dụ: nếu game dùng Humanoid.Health, ta giảm
-                                -- Nhưng để an toàn, không thay đổi vì có thể không hợp lệ
-                                -- Ta có thể tìm RemoteEvent để gửi
-                            end
-                        else
-                            KillAuraTarget = nil
-                        end
-                    end)
-                    task.wait(KillAuraSettings.AttackSpeed)
-                end
-            end)
-        else
-            if KillAuraThread then
-                task.cancel(KillAuraThread)
-                KillAuraThread = nil
-            end
-        end
-    end
-})
-
--- Slider phạm vi
-HitboxTab:CreateSlider({
-    Name = "Phạm vi Kill Aura",
-    Range = {5, 100},
-    Increment = 1,
-    Suffix = "studs",
-    CurrentValue = 30,
-    Flag = "KillAuraRange",
-    Callback = function(Value)
-        KillAuraSettings.Range = Value
-    end
-})
-
--- Slider tốc độ tấn công
-HitboxTab:CreateSlider({
-    Name = "Tốc độ tấn công (giây)",
-    Range = {0.1, 2},
-    Increment = 0.05,
-    Suffix = "s",
-    CurrentValue = 0.5,
-    Flag = "KillAuraSpeed",
-    Callback = function(Value)
-        KillAuraSettings.AttackSpeed = Value
-    end
-})
-
--- Dropdown loại vũ khí
-HitboxTab:CreateDropdown({
-    Name = "Loại vũ khí",
-    Options = {"Melee", "Gun", "Sword"},
-    CurrentOption = "Melee",
-    Flag = "KillAuraWeapon",
-    Callback = function(Option)
-        KillAuraSettings.WeaponType = Option
-    end
-})
-
--- Slider nhân sát thương (tùy chỉnh)
-HitboxTab:CreateSlider({
-    Name = "Nhân sát thương (x)",
-    Range = {0.5, 10},
-    Increment = 0.5,
-    Suffix = "x",
-    CurrentValue = 1.0,
-    Flag = "KillAuraDamage",
-    Callback = function(Value)
-        KillAuraSettings.DamageMultiplier = Value
-        -- Nếu có thể can thiệp sát thương, ta sẽ áp dụng
-    end
-})
-
--- Toggle tự động xoay
-HitboxTab:CreateToggle({
-    Name = "Tự động xoay về mục tiêu",
-    CurrentValue = true,
-    Flag = "KillAuraRotate",
-    Callback = function(State)
-        KillAuraSettings.AutoRotate = State
-    end
-})
-
--- Nút thử nghiệm gây sát thương (cho mục tiêu hiện tại)
-HitboxTab:CreateButton({
-    Name = "Gây sát thương lên mục tiêu (test)",
-    Callback = function()
-        if KillAuraTarget then
-            local hum = KillAuraTarget:FindFirstChild("Humanoid")
-            if hum then
-                local damage = 10 * KillAuraSettings.DamageMultiplier
-                hum.Health = hum.Health - damage
-                Rayfield:Notify({
-                    Title = "Gây sát thương",
-                    Content = "Đã gây " .. tostring(damage) .. " sát thương",
-                    Duration = 2
-                })
-            end
-        else
-            Rayfield:Notify({
-                Title = "Lỗi",
-                Content = "Không có mục tiêu trong phạm vi",
-                Duration = 2
-            })
-        end
-    end
-})
-
--- ================================================================
--- TAB DỊCH CHUYỂN (giữ nguyên)
--- ================================================================
-local TeleportSection = TeleportTab:CreateSection("Teleport")
-
-TeleportTab:CreateTextBox({
-    Name = "Nhập tọa độ (x,y,z)",
-    PlaceholderText = "0,50,0",
-    RemoveTextAfterFocusLost = false,
-    Flag = "CoordInput",
-    Callback = function(Text)
-        local parts = {}
-        for num in string.gmatch(Text, "[^,]+") do
-            table.insert(parts, tonumber(num))
-        end
-        if #parts == 3 then
-            local root = GetRootPart()
-            if root then
-                root.CFrame = CFrame.new(parts[1], parts[2], parts[3])
-            end
-        end
-    end
-})
-
-TeleportTab:CreateButton({
-    Name = "Teleport về Spawn",
-    Callback = function()
-        local spawn = Workspace:FindFirstChild("SpawnLocation")
-        if spawn then
-            local root = GetRootPart()
-            if root then
-                root.CFrame = spawn.CFrame + Vector3.new(0, 5, 0)
-            end
-        else
-            Rayfield:Notify({
-                Title = "Lỗi",
-                Content = "Không tìm thấy SpawnLocation",
-                Duration = 3
-            })
-        end
-    end
-})
-
-TeleportTab:CreateButton({
-    Name = "Teleport lên cao 1000",
-    Callback = function()
-        local root = GetRootPart()
-        if root then
-            root.CFrame = root.CFrame + Vector3.new(0, 1000, 0)
-        end
-    end
-})
-
--- ================================================================
--- TAB ESP (giữ nguyên)
--- ================================================================
-local espEnabled = false
-local espBillboards = {}
-local espConnection = nil
-
-local function CreateESP(player)
-    if player == LocalPlayer then return end
-    if not player.Character then return end
-    local root = player.Character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local bill = Instance.new("BillboardGui")
-    bill.Name = "ESP_BILL"
-    bill.Size = UDim2.new(0, 200, 0, 40)
-    bill.Adornee = root
-    bill.AlwaysOnTop = true
-    bill.Parent = root
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1,0,1,0)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = Color3.fromRGB(255,50,50)
-    label.TextScaled = true
-    label.Font = Enum.Font.SourceSansBold
-    label.Text = player.Name
-    label.Parent = bill
-    espBillboards[player] = bill
-end
-
-local function RemoveESP(player)
-    if espBillboards[player] then
-        espBillboards[player]:Destroy()
-        espBillboards[player] = nil
-    end
-end
-
-local function UpdateESP()
-    for _, player in ipairs(Players:GetPlayers()) do
-        if espEnabled then
-            if player ~= LocalPlayer and player.Character then
-                if not espBillboards[player] then CreateESP(player) end
-                local root = GetRootPart()
-                local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
-                if espBillboards[player] and root and targetRoot then
-                    local label = espBillboards[player]:FindFirstChildOfClass("TextLabel")
-                    if label then
-                        local dist = math.floor((root.Position - targetRoot.Position).Magnitude)
-                        label.Text = player.Name .. " | " .. dist .. "m"
                     end
                 end
             end
-        else
-            RemoveESP(player)
+            task.wait(0.05)
         end
-    end
+    end)
 end
 
-ESPTab:CreateToggle({
-    Name = "Bật/Tắt ESP (tên + khoảng cách)",
+local function stopSkyGift()
+    EggAuto.skyGift = false
+    if EggAuto.skyGiftLoop then task.cancel(EggAuto.skyGiftLoop); EggAuto.skyGiftLoop = nil end
+    EggAuto.clickedGifts = setmetatable({}, { __mode = "k" })
+end
+
+---------------------------------------------------------------- NHẠC
+local sound = Instance.new("Sound")
+sound.Name = "AeroMusic"
+sound.Looped = true
+sound.Volume = Config.MusicVolume
+sound.Parent = SoundService
+
+local typedId = ""
+
+local function musicSource()
+    local id = parseAssetId(typedId)
+    if id then return "rbxassetid://" .. id end
+    if isfile and getcustomasset and isfile(Config.MusicFile) then return getcustomasset(Config.MusicFile) end
+end
+
+local function playSource(src, label)
+    sound:Stop()
+    sound.SoundId = src
+    sound:Play()
+    Rayfield:Notify({ Title = "Nhạc", Content = "Đang phát: " .. (label or "nhạc"), Duration = 3 })
+end
+
+local function playTrack(index)
+    local t = TRACKS[index]
+    if t then playSource("rbxassetid://" .. t[2], t[1]) end
+end
+
+local function toggleMusic()
+    if sound.IsPlaying then sound:Pause(); return end
+    if sound.IsPaused then sound:Resume(); return end
+    local src = musicSource()
+    if not src then
+        Rayfield:Notify({ Title = "Nhạc", Content = "Chọn bài trong danh sách hoặc chép wrongtimes.mp3", Duration = 4 })
+        return
+    end
+    playSource(src, "nhạc")
+end
+
+---------------------------------------------------------------- UI TABS
+-- FPS TAB
+TabFps:CreateSection("Giảm đồ họa")
+
+TabFps:CreateToggle({
+    Name = "Siêu giảm đồ họa (Aero Booster)",
     CurrentValue = false,
-    Flag = "ESP",
-    Callback = function(State)
-        espEnabled = State
-        if State then
-            if espConnection then espConnection:Disconnect() end
-            espConnection = RunService.Heartbeat:Connect(UpdateESP)
-            UpdateESP()
-        else
-            if espConnection then espConnection:Disconnect(); espConnection = nil end
-            for player, _ in pairs(espBillboards) do RemoveESP(player) end
+    Flag = "BoosterOn",
+    Callback = function(v)
+        if v then boosterApply() else boosterRestore() end
+    end,
+})
+
+TabFps:CreateToggle({
+    Name = "Xóa texture MeshPart",
+    CurrentValue = false,
+    Flag = "StripMesh",
+    Callback = function(v) Config.StripMeshTexture = v end,
+})
+
+TabFps:CreateToggle({
+    Name = "Treo máy: tắt render 3D",
+    CurrentValue = false,
+    Flag = "NoRender3D",
+    Callback = function(v) pcall(function() RunService:Set3dRenderingEnabled(not v) end) end,
+})
+
+TabFps:CreateSection("Smart FPS")
+
+TabFps:CreateToggle({
+    Name = "Smart FPS + Ẩn người chơi xa (>250)",
+    CurrentValue = false,
+    Flag = "SmartFPS",
+    Callback = function(v)
+        if v then smartStart() else smartStop() end
+    end,
+})
+
+TabFps:CreateButton({
+    Name = "Chạy tất cả FPS",
+    Callback = function() boosterApply(); smartStart() end,
+})
+
+TabFps:CreateButton({
+    Name = "Tắt tất cả FPS",
+    Callback = function()
+        boosterRestore(); smartStop()
+        pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    end,
+})
+
+-- AIM TAB
+TabAim:CreateSection("Aim Assist")
+
+TabAim:CreateToggle({
+    Name = "Bật Aim Assist",
+    CurrentValue = false,
+    Flag = "AimOn",
+    Callback = function(v) Aim.on = v; if not v then Aim.target = nil end end,
+})
+
+TabAim:CreateSlider({
+    Name = "Bán kính FOV",
+    Range = { 10, 200 },
+    Increment = 5,
+    Suffix = "px",
+    CurrentValue = Config.AimFov,
+    Flag = "AimFov",
+    Callback = function(v) Config.AimFov = v end,
+})
+
+TabAim:CreateSlider({
+    Name = "Độ bám (Smooth)",
+    Range = { 0.05, 1 },
+    Increment = 0.05,
+    Suffix = "",
+    CurrentValue = Config.AimSmooth,
+    Flag = "AimSmooth",
+    Callback = function(v) Config.AimSmooth = v end,
+})
+
+TabAim:CreateButton({
+    Name = "Chạy Aim ngay",
+    Callback = function() Aim.on = true; Aim.target = getClosestPlayer() end,
+})
+
+-- BRING TAB
+TabBring:CreateSection("Bring Magnet")
+
+TabBring:CreateToggle({
+    Name = "Bật Bring Magnet",
+    CurrentValue = false,
+    Flag = "BringOn",
+    Callback = function(v)
+        if v then startBring() else stopBring() end
+    end,
+})
+
+TabBring:CreateButton({ Name = "Chạy Bring ngay", Callback = function() startBring() end })
+TabBring:CreateButton({ Name = "Dừng Bring", Callback = function() stopBring() end })
+
+-- EGG TAB
+TabEgg:CreateSection("Throw An Egg Into Space")
+
+TabEgg:CreateToggle({
+    Name = "Auto Perfect Throw (chốt thanh max)",
+    CurrentValue = false,
+    Flag = "EggPerfect",
+    Callback = function(v)
+        if v then startPerfect() else stopPerfect() end
+    end,
+})
+
+TabEgg:CreateToggle({
+    Name = "Auto Curl Boost (x2 khi luyện tập)",
+    CurrentValue = false,
+    Flag = "EggCurl",
+    Callback = function(v)
+        if v then startCurl() else stopCurl() end
+    end,
+})
+
+TabEgg:CreateToggle({
+    Name = "Auto Sky Gift (hộp quà trên trời)",
+    CurrentValue = false,
+    Flag = "EggSkyGift",
+    Callback = function(v)
+        if v then startSkyGift() else stopSkyGift() end
+    end,
+})
+
+TabEgg:CreateButton({
+    Name = "Chạy tất cả Egg",
+    Callback = function() startPerfect(); startCurl(); startSkyGift() end,
+})
+
+TabEgg:CreateButton({
+    Name = "Tắt tất cả Egg",
+    Callback = function() stopPerfect(); stopCurl(); stopSkyGift() end,
+})
+
+-- MUSIC TAB
+TabMusic:CreateSection("Điều khiển")
+
+local trackDropdown
+
+TabMusic:CreateInput({
+    Name = "ID audio tùy chỉnh",
+    PlaceholderText = "Dán ID rbxassetid hoặc URL",
+    RemoveTextAfterFocusLost = false,
+    Flag = "CustomAudioId",
+    Callback = function(text)
+        typedId = text
+        local id = parseAssetId(typedId)
+        if id then playSource("rbxassetid://" .. id, "ID tùy chỉnh") end
+    end,
+})
+
+TabMusic:CreateButton({ Name = "Phát / Tạm dừng", Callback = toggleMusic })
+
+TabMusic:CreateButton({
+    Name = "Ngẫu nhiên",
+    Callback = function()
+        local i = math.random(1, #TRACKS)
+        playTrack(i)
+        if trackDropdown then pcall(function() trackDropdown:Set(TRACKS[i][1]) end) end
+    end,
+})
+
+TabMusic:CreateSlider({
+    Name = "Âm lượng",
+    Range = { 0, 1 },
+    Increment = 0.1,
+    Suffix = "",
+    CurrentValue = Config.MusicVolume,
+    Flag = "MusicVol",
+    Callback = function(v) Config.MusicVolume = v; sound.Volume = v end,
+})
+
+TabMusic:CreateSection("Playlist (" .. #TRACKS .. " bài)")
+
+trackDropdown = TabMusic:CreateDropdown({
+    Name = "Chọn bài",
+    Options = trackNames,
+    CurrentOption = {},
+    MultipleOptions = false,
+    Flag = "TrackPick",
+    Callback = function(opt)
+        local picked = type(opt) == "table" and opt[1] or opt
+        for i = 1, #TRACKS do
+            if TRACKS[i][1] == picked then playTrack(i); break end
         end
-    end
-})
-Players.PlayerRemoving:Connect(function(player) RemoveESP(player) end)
-
--- ================================================================
--- TAB TÙY CHỈNH (giữ nguyên)
--- ================================================================
-local MiscSection = MiscTab:CreateSection("Cài đặt giao diện")
-
-MiscTab:CreateButton({
-    Name = "🔁 Reset tất cả cài đặt",
-    Callback = function()
-        Rayfield:Notify({
-            Title = "Đã reset",
-            Content = "Khởi động lại script để áp dụng",
-            Duration = 3
-        })
-    end
+    end,
 })
 
-MiscTab:CreateButton({
-    Name = "📋 Thông tin",
-    Callback = function()
-        Rayfield:Notify({
-            Title = "Universal Hub",
-            Content = "Version 4.0 | Hitbox & Kill Aura | nhatanh Dev",
-            Duration = 5
-        })
-    end
-})
+---------------------------------------------------------------- UNLOAD
+local function cleanupAll()
+    boosterRestore()
+    smartStop()
+    stopBring()
+    stopPerfect()
+    stopCurl()
+    stopSkyGift()
+    Aim.on = false
+    if Aim.circle then pcall(function() Aim.circle:Remove() end) end
+    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    pcall(function() sound:Stop(); sound:Destroy() end)
+end
 
--- ===== THÔNG BÁO KHỞI ĐỘNG =====
 Rayfield:Notify({
-    Title = "Universal Hub",
-    Content = "Đã tải thành công! Nhấn F5 để mở/đóng menu.",
-    Duration = 4
+    Title = "Aero Hub Rayfield",
+    Content = "Đã tải! " .. #TRACKS .. " bài nhạc + Egg Auto sẵn sàng",
+    Duration = 4,
 })
 
-print("[+] Universal Hub (Hitbox & Kill Aura) đã tải. F5 để mở menu.")
+getgenv().AeroHubCleanup = cleanupAll
