@@ -1,6 +1,6 @@
 --[[
-  TH Hub (Luau, dán vào executor rồi Execute)
-  Người chơi (tốc chạy, nhảy) | Đồ họa/FPS | Ngắm NPC | Bring | Auto Egg | Nhạc 50 bài
+  Bdz Hub (Luau, dán vào executor rồi Execute)
+  Người chơi (tốc chạy, nhảy, anti AFK) | Đồ họa/FPS | Ngắm NPC | Rương Blox Fruits | Auto Egg | Nhạc 50 bài
   Giao diện tự vẽ, không cần thư viện tải từ mạng.
 
   Trạng thái: CHƯA chạy thử trong game.
@@ -15,17 +15,21 @@ local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local GuiService = game:GetService("GuiService")
 
 local LocalPlayer = Players.LocalPlayer
 local env = (getgenv and getgenv()) or _G
 -- gỡ bản đang chạy (kể cả các bản Aero cũ) trước khi nạp lại
-for _, key in ipairs({ "THHubCleanup", "AeroHubCleanup", "AeroHubUnload" }) do
+for _, key in ipairs({ "BdzHubCleanup", "THHubCleanup", "AeroHubCleanup", "AeroHubUnload" }) do
     if env[key] then pcall(env[key]) end
     env[key] = nil
 end
 
 local Config = {
-    HubName = "TH HUB",
+    HubName = "Bdz HUB",
+    IconAsset = "",             -- "rbxassetid://..." nếu executor không nạp được icon có sẵn
     BackgroundImage = "",       -- "rbxassetid://..." ảnh của bạn, "" = không dùng
     MusicFile = "wrongtimes.mp3",
     MusicVolume = 0.5,
@@ -38,10 +42,63 @@ local Config = {
     AimSmooth = 0.35,
     AimTargetPart = "Head",
     AimWallCheck = true,
-    BringRadius = 20,
-    BringDistance = 12,
-    BringLimit = 40,
+    ChestSpeed = 300,           -- studs/giây khi bay tới rương
+    ChestRange = 1200,          -- xa hơn thì reset rồi dịch chuyển
+    ChestSpawnDelay = 0.6,      -- giây chờ sau hồi sinh
 }
+
+-- icon menu (ảnh JPEG 192x192 mã hóa base64)
+local ICON_B64 = [[
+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
+9k4ph//Z
+]]
 
 ---------------------------------------------------------------- PLAYLIST
 local TRACKS = {
@@ -390,6 +447,17 @@ connect(UserInputService.JumpRequest, function()
     if hum and hum.Health > 0 then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
 
+---------------------------------------------------------------- ANTI AFK
+local AntiAfk = { on = true }
+connect(LocalPlayer.Idled, function()
+    if not AntiAfk.on then return end
+    pcall(function()
+        local virtualUser = game:GetService("VirtualUser")
+        virtualUser:CaptureController()
+        virtualUser:ClickButton2(Vector2.new(0, 0))
+    end)
+end)
+
 ---------------------------------------------------------------- NGẮM (chỉ NPC)
 local Aim = { on = false, target = nil, humanoids = {} }
 
@@ -445,98 +513,290 @@ local function aimStep()
         camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(camera.CFrame.Position, part.Position), Config.AimSmooth)
     end
 end
-RunService:BindToRenderStep("THAim", Enum.RenderPriority.Camera.Value + 1, aimStep)
+RunService:BindToRenderStep("BdzAim", Enum.RenderPriority.Camera.Value + 1, aimStep)
 
----------------------------------------------------------------- BRING
-local Bring = { on = false, items = {}, count = 0, timer = 0 }
+---------------------------------------------------------------- AUTO RƯƠNG (Blox Fruits sea 1, 2, 3)
+local AutoChest, startChest, currentSea, beli
+do
+    local SEA_BY_PLACE = {
+        [2753915549] = 1, [85211729168715] = 1,
+        [4442272183] = 2, [79091703265657] = 2,
+        [7449423635] = 3, [100117331123089] = 3,
+    }
+    -- đồ mất khi chết: đang cầm thì KHÔNG reset
+    local KEEP_ITEMS = { "God's Chalice", "Fist of Darkness", "Sweet Chalice", "Hallow Essence", " Fruit" }
 
-local function release(part)
-    local item = Bring.items[part]
-    if not item then return end
-    pcall(function() item[1]:Destroy() end)
-    pcall(function() item[2]:Destroy() end)
-    Bring.items[part] = nil
-    Bring.count = Bring.count - 1
-end
+    AutoChest = { on = false, run = 0, keepSafe = true, count = 0, fails = 0, lastReset = -100,
+        noclip = {}, visited = {}, skip = setmetatable({}, { __mode = "k" }), cache = {}, cacheAt = -100,
+        vi = "Đang tắt", en = "Off" }
 
-local function releaseAll()
-    for part in pairs(Bring.items) do release(part) end
-end
-
-local function owningCharacter(part)
-    local node = part.Parent
-    while node and node ~= Workspace do
-        if node:FindFirstChildOfClass("Humanoid") then return node end
-        node = node.Parent
+    function currentSea()
+        local sea = SEA_BY_PLACE[game.PlaceId]
+        if sea then return sea end
+        return tonumber(tostring(Workspace:GetAttribute("MAP") or ""):match("Sea%s*([123])"))
     end
-end
 
--- không bao giờ kéo nhân vật người chơi
-local function bringTarget(found)
-    local base = found.AssemblyRootPart or found
-    local model = owningCharacter(base)
-    if model then
-        if isPlayerModel(model) then return end
-        local hum = model:FindFirstChildOfClass("Humanoid")
-        local root = model:FindFirstChild("HumanoidRootPart")
-        if hum.Health > 0 and root and not root.Anchored then return root end
-        return
+    local function say(vi, en) AutoChest.vi, AutoChest.en = vi, en end
+
+    function beli()
+        local ok, value = pcall(function() return LocalPlayer.Data.Beli.Value end)
+        if ok then return value end
     end
-    if not base.Anchored then return base end
-end
 
-local function grab(part, goal)
-    local attachment = Instance.new("Attachment")
-    attachment.Parent = part
-    local align = Instance.new("AlignPosition")
-    align.Mode = Enum.PositionAlignmentMode.OneAttachment
-    align.Attachment0 = attachment
-    align.Position = goal
-    align.RigidityEnabled = false
-    align.MaxForce = 15000
-    align.Responsiveness = 15
-    align.Parent = part
-    Bring.items[part] = { attachment, align }
-    Bring.count = Bring.count + 1
-end
-
-local function bringStep(dt)
-    if not Bring.on then return end
-    local _, char = humanoid()
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root then
-        releaseAll()
-        return
+    local function scanTools(container)
+        if not container then return end
+        for _, tool in ipairs(container:GetChildren()) do
+            if tool:IsA("Tool") then
+                for _, key in ipairs(KEEP_ITEMS) do
+                    if tool.Name:find(key, 1, true) then return tool.Name end
+                end
+            end
+        end
     end
-    local goal = root.Position + root.CFrame.LookVector * Config.BringDistance
-    for part, item in pairs(Bring.items) do
-        local model = part.Parent and owningCharacter(part)
-        local hum = model and model:FindFirstChildOfClass("Humanoid")
-        if not part.Parent or (part.Position - root.Position).Magnitude > Config.BringRadius + 5
-            or (model and isPlayerModel(model)) or (hum and hum.Health <= 0) then
-            release(part)
+
+    local function carriedValuable()
+        return scanTools(LocalPlayer:FindFirstChild("Backpack")) or scanTools(LocalPlayer.Character)
+    end
+
+    local function alive()
+        local hum, char = humanoid()
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if hum and root and hum.Health > 0 then return root, hum, char end
+    end
+
+    local function pivotOf(obj)
+        if obj:IsA("BasePart") then return obj.Position end
+        if obj:IsA("Model") then return obj:GetPivot().Position end
+    end
+
+    local function listChests()
+        local tagged = CollectionService:GetTagged("_ChestTagged")
+        if #tagged > 0 then return tagged end
+        -- dự phòng nếu game đổi tag: quét part tên Chest có TouchInterest, 10 giây một lần
+        if os.clock() - AutoChest.cacheAt > 10 then
+            AutoChest.cacheAt, AutoChest.cache = os.clock(), {}
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and obj.Name:find("Chest", 1, true) and obj:FindFirstChild("TouchInterest") then
+                    AutoChest.cache[#AutoChest.cache + 1] = obj
+                end
+            end
+        end
+        return AutoChest.cache
+    end
+
+    local function chestReady(chest)
+        return chest.Parent ~= nil and chest:IsDescendantOf(Workspace) and not chest:GetAttribute("IsDisabled")
+    end
+
+    local function nearestChest(from)
+        local best, bestPos, bestDist
+        local now = os.clock()
+        for _, chest in ipairs(listChests()) do
+            if (AutoChest.skip[chest] or 0) <= now and chestReady(chest) then
+                local pos = pivotOf(chest)
+                local dist = pos and (pos - from).Magnitude
+                if dist and (not bestDist or dist < bestDist) then best, bestPos, bestDist = chest, pos, dist end
+            end
+        end
+        return best, bestPos, bestDist
+    end
+
+    -- đảo lấy từ chính game (_WorldOrigin.Locations) nên đúng cho cả 3 sea
+    local function nextIsland(from)
+        local origin = Workspace:FindFirstChild("_WorldOrigin")
+        local locations = origin and origin:FindFirstChild("Locations")
+        if not locations then return end
+        local best, bestDist
+        for _, loc in ipairs(locations:GetChildren()) do
+            local pos = loc.Name ~= "Sea" and pivotOf(loc)
+            if pos then
+                local dist = (pos - from).Magnitude
+                if dist < 500 then AutoChest.visited[loc.Name] = true end
+                if not AutoChest.visited[loc.Name] and (not bestDist or dist < bestDist) then
+                    best, bestDist = { name = loc.Name, pos = pos }, dist
+                end
+            end
+        end
+        if not best then AutoChest.visited = {} end -- hết một vòng
+        return best
+    end
+
+    local function releaseBody()
+        if AutoChest.anchored then
+            pcall(function() AutoChest.anchored.Anchored = false end)
+            AutoChest.anchored = nil
+        end
+        for part in pairs(AutoChest.noclip) do pcall(function() part.CanCollide = true end) end
+        AutoChest.noclip = {}
+    end
+
+    -- bay tới rương trong cùng khu vực (xuyên vật cản)
+    local function glide(goal, run)
+        local _, _, startChar = alive()
+        while startChar and AutoChest.run == run do
+            local _, dt = RunService.Stepped:Wait()
+            local root, _, char = alive()
+            if AutoChest.run ~= run or not root or char ~= startChar then return false end
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    AutoChest.noclip[part] = true
+                    part.CanCollide = false
+                end
+            end
+            local delta = goal - root.Position
+            local step = Config.ChestSpeed * math.min(dt, 0.1)
+            root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            if delta.Magnitude <= step then
+                root.CFrame = CFrame.new(goal)
+                return true
+            end
+            root.CFrame = CFrame.new(root.Position + delta.Unit * step)
+        end
+        return false
+    end
+
+    local function collectChest(chest, run)
+        local root, hum = alive()
+        if not root then return end
+        local part = chest:IsA("BasePart") and chest or chest:FindFirstChildWhichIsA("BasePart", true)
+        if part and firetouchinterest then
+            pcall(firetouchinterest, root, part, 0)
+            pcall(firetouchinterest, root, part, 1)
+        end
+        local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if prompt and fireproximityprompt then pcall(fireproximityprompt, prompt) end
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        local deadline = os.clock() + 0.6
+        while os.clock() < deadline and AutoChest.run == run and chestReady(chest) do task.wait(0.05) end
+        if not chestReady(chest) then AutoChest.count = AutoChest.count + 1 end
+        AutoChest.skip[chest] = os.clock() + 90
+    end
+
+    -- reset nhân vật -> chờ hồi sinh -> dịch chuyển tới nơi mới
+    local function resetAndTeleport(goal, run)
+        local cooldown = AutoChest.lastReset + 4 - os.clock()
+        if cooldown > 0 then task.wait(cooldown) end
+        pcall(function() LocalPlayer:RequestStreamAroundAsync(goal, 5) end)
+        local _, hum, oldChar = alive()
+        if AutoChest.run ~= run or not hum or (AutoChest.keepSafe and carriedValuable()) then return false end
+        AutoChest.lastReset = os.clock()
+        releaseBody()
+        hum.Health = 0
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Dead) end)
+        pcall(function() oldChar:BreakJoints() end)
+
+        local deadline, newChar = os.clock() + 20, nil
+        while not newChar and os.clock() < deadline do
+            task.wait(0.1)
+            if AutoChest.run ~= run then return false end
+            local _, _, char = alive()
+            if char ~= oldChar then newChar = char end
+        end
+        if not newChar then return false end
+        task.wait(Config.ChestSpawnDelay) -- đợi game đặt xong vị trí hồi sinh
+        local root = alive()
+        if AutoChest.run ~= run or not root then return false end
+        root.Anchored = true -- đứng yên tới khi đảo tải xong, khỏi rơi xuống biển
+        AutoChest.anchored = root
+        root.CFrame = CFrame.new(goal)
+
+        task.wait(1)
+        deadline = os.clock() + 2
+        while AutoChest.run == run and os.clock() < deadline do
+            local _, _, dist = nearestChest(goal)
+            if dist and dist <= Config.ChestRange then break end
+            task.wait(0.25)
+        end
+        root = alive()
+        return AutoChest.run == run and root ~= nil and (root.Position - goal).Magnitude < 400
+    end
+
+    function AutoChest.stop()
+        if not AutoChest.on then return end
+        AutoChest.on = false
+        AutoChest.run = AutoChest.run + 1
+        releaseBody()
+        say("Đang tắt", "Off")
+        if AutoChest.onStop then AutoChest.onStop() end
+    end
+
+    local function chestStep(run)
+        local risk = AutoChest.keepSafe and carriedValuable()
+        if risk then
+            AutoChest.stop()
+            say("Dừng: đang cầm " .. risk, "Stopped: holding " .. risk)
+            notify("Đang cầm " .. risk .. ", đã dừng để không bị mất")
+            return
+        end
+        local root = alive()
+        if not root then task.wait(0.5) return end
+
+        local chest, pos, dist = nearestChest(root.Position)
+        if chest and dist <= Config.ChestRange then
+            releaseBody()
+            say("Đang tới rương", "Going to chest")
+            if glide(pos + Vector3.new(0, 2, 0), run) then
+                releaseBody()
+                collectChest(chest, run)
+            end
+            return
+        end
+
+        local goal, island
+        if chest then
+            goal = pos + Vector3.new(0, 6, 0)
+            say("Reset, tới rương ở xa", "Reset, far chest")
         else
-            item[2].Position = goal
+            island = nextIsland(root.Position)
+            if not island then
+                say("Chờ rương hồi lại", "Waiting for chests")
+                task.wait(3)
+                return
+            end
+            goal = island.pos + Vector3.new(0, 30, 0)
+            say("Reset, tới " .. island.name, "Reset, to " .. island.name)
+        end
+
+        local arrived = resetAndTeleport(goal, run)
+        if AutoChest.run ~= run then return end
+        if island then AutoChest.visited[island.name] = true end
+        if arrived then
+            AutoChest.fails = 0
+        else
+            if chest then AutoChest.skip[chest] = os.clock() + 90 end
+            AutoChest.fails = AutoChest.fails + 1
+            if AutoChest.fails >= 3 then
+                AutoChest.stop()
+                say("Dừng: dịch chuyển lỗi 3 lần", "Stopped: teleport failed 3x")
+                notify("Dịch chuyển bị kéo về 3 lần, thử tăng 'Chờ sau hồi sinh'")
+            end
         end
     end
-    Bring.timer = Bring.timer + dt
-    if Bring.timer < 0.2 then return end
-    Bring.timer = 0
-    local params = OverlapParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { char }
-    for _, found in ipairs(Workspace:GetPartBoundsInRadius(root.Position, Config.BringRadius, params)) do
-        if Bring.count >= Config.BringLimit then break end
-        local part = bringTarget(found)
-        if part and not Bring.items[part] and (part.Position - root.Position).Magnitude <= Config.BringRadius then
-            grab(part, goal)
-        end
+
+    function startChest()
+        if AutoChest.on then return true end
+        if not currentSea() then return false end
+        AutoChest.on = true
+        AutoChest.run = AutoChest.run + 1
+        AutoChest.count, AutoChest.fails, AutoChest.visited = 0, 0, {}
+        AutoChest.beliStart = beli()
+        local run = AutoChest.run
+        task.spawn(function()
+            while AutoChest.run == run do
+                local ok, err = pcall(chestStep, run)
+                if not ok then
+                    warn("[Bdz Hub] auto rương: " .. tostring(err))
+                    task.wait(1)
+                end
+                task.wait()
+            end
+        end)
+        return true
     end
 end
-connect(RunService.Heartbeat, bringStep)
 
 ---------------------------------------------------------------- AUTO EGG (Throw An Egg Into Space)
-local EggAuto = { perfect = false, curl = false, skyGift = false, lastCurlId = 0 }
+local EggAuto = { perfect = false, curl = false, skyGift = false, lastCurlId = 0, gifts = 0 }
 
 local function startPerfect()
     if EggAuto.perfect then return true end
@@ -598,38 +858,99 @@ local function stopCurl()
     EggAuto.lastCurlId = 0
 end
 
-local function startSkyGift()
-    if EggAuto.skyGift then return true end
-    EggAuto.skyGift = true
-    local clicked = setmetatable({}, { __mode = "k" })
-    local function clickAt(frame)
+local startSkyGift
+do
+    local CLICK_SIGNALS = { "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up", "TouchTap" }
+
+    -- gọi thẳng hàm game gắn vào nút: không lệch tọa độ, không bị GUI khác che
+    local function fireButton(button)
+        if getconnections then
+            for _, name in ipairs(CLICK_SIGNALS) do
+                local ok, list = pcall(function() return getconnections(button[name]) end)
+                local fired = false
+                for _, c in ipairs(ok and list or {}) do
+                    if pcall(function() c:Fire() end) then fired = true end
+                end
+                if fired then return true end
+            end
+        elseif firesignal then
+            local a = pcall(function() firesignal(button.Activated) end)
+            local b = pcall(function() firesignal(button.MouseButton1Click) end)
+            return a or b
+        end
+        return false
+    end
+
+    -- bấm giả lập: phải cộng thanh topbar, bản cũ thiếu nên bấm lệch lên trên
+    local function virtualClick(target)
+        local center = target.AbsolutePosition + target.AbsoluteSize / 2
+        if EggAuto.covered and EggAuto.covered(center) then
+            if not EggAuto.warned then
+                EggAuto.warned = true
+                notify("Menu đang che quà, đóng menu lại nhé")
+            end
+            return
+        end
         pcall(function()
             local input = game:GetService("VirtualInputManager")
-            local pos = frame.AbsolutePosition + frame.AbsoluteSize / 2
+            local pos = center + GuiService:GetGuiInset()
             input:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
+            task.wait(0.03)
             input:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
         end)
     end
-    EggAuto.skyGiftLoop = task.spawn(function()
-        while EggAuto.skyGift do
-            local gui = LocalPlayer:FindFirstChild("PlayerGui")
-            local presents = gui and gui:FindFirstChild("TossPresents")
-            if presents then
-                for _, frame in ipairs(presents:GetChildren()) do
-                    if frame:IsA("Frame") and frame.Name:match("^Present%d+$") then
-                        if frame.Visible ~= true then
-                            clicked[frame] = nil
-                        elseif not clicked[frame] and frame:FindFirstChild("Button", true) then
-                            clickAt(frame)
-                            clicked[frame] = true
+
+    local function onScreen(obj)
+        while obj and obj:IsA("GuiObject") do
+            if not obj.Visible then return false end
+            obj = obj.Parent
+        end
+        return not (obj and obj:IsA("LayerCollector")) or obj.Enabled
+    end
+
+    -- trả về (nút thật nếu có, chỗ để bấm)
+    local function findButton(frame)
+        local named = frame:FindFirstChild("Button", true)
+        if named and named:IsA("GuiButton") then return named, named end
+        for _, item in ipairs(frame:GetDescendants()) do
+            if item:IsA("GuiButton") then return item, item end
+        end
+        return nil, named
+    end
+
+    function startSkyGift()
+        if EggAuto.skyGift then return true end
+        EggAuto.skyGift, EggAuto.gifts, EggAuto.warned = true, 0, false
+        local state = setmetatable({}, { __mode = "k" })
+        EggAuto.skyGiftLoop = task.spawn(function()
+            while EggAuto.skyGift do
+                local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+                local presents = playerGui and playerGui:FindFirstChild("TossPresents")
+                EggAuto.giftSeen = presents ~= nil
+                for _, frame in ipairs(presents and presents:GetDescendants() or {}) do
+                    if frame:IsA("GuiObject") and frame.Name:match("^Present%d+$") then
+                        if not onScreen(frame) then
+                            state[frame] = nil
+                        else
+                            local button, target = findButton(frame)
+                            local entry = state[frame] or { tries = 0, nextAt = 0 }
+                            state[frame] = entry
+                            if target and os.clock() >= entry.nextAt then
+                                -- còn hiện thì bấm lại, không bấm một lần rồi bỏ như trước
+                                entry.tries = entry.tries + 1
+                                entry.nextAt = os.clock() + (entry.tries < 10 and 0.15 or 1)
+                                if entry.tries == 1 then EggAuto.gifts = EggAuto.gifts + 1 end
+                                local fired = button and fireButton(button)
+                                if not fired or entry.tries >= 3 then virtualClick(target) end
+                            end
                         end
                     end
                 end
+                task.wait(0.05)
             end
-            task.wait(0.05)
-        end
-    end)
-    return true
+        end)
+        return true
+    end
 end
 
 local function stopSkyGift()
@@ -639,7 +960,7 @@ end
 
 ---------------------------------------------------------------- NHẠC
 local sound = Instance.new("Sound")
-sound.Name = "THMusic"
+sound.Name = "BdzMusic"
 sound.Looped = true
 sound.Volume = Config.MusicVolume
 sound.Parent = SoundService
@@ -674,6 +995,14 @@ end
 ---------------------------------------------------------------- THƯ VIỆN GIAO DIỆN
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local MUTED, GREY = Color3.fromRGB(140, 140, 146), Color3.fromRGB(70, 70, 76)
+
+local function tween(obj, time, props, style, direction)
+    local t = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quint,
+        direction or Enum.EasingDirection.Out), props)
+    t:Play()
+    return t
+end
+local Window = { open = false, busy = false, gen = 0, home = UDim2.fromScale(0.5, 0.5) }
 
 local function new(class, props, parent)
     local obj = Instance.new(class)
@@ -723,10 +1052,53 @@ local function tr(obj, vi, en, prop)
     obj[prop] = language == "vi" and vi or en
 end
 
-local gui = new("ScreenGui", { Name = "THHub", ResetOnSpawn = false, IgnoreGuiInset = true,
+local gui = new("ScreenGui", { Name = "BdzHub", ResetOnSpawn = false, IgnoreGuiInset = true,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999 }, nil)
 if not pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end) then
     gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local applyIcon
+do
+    local function decodeBase64(data)
+        local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        local map = {}
+        for i = 1, 64 do map[alphabet:byte(i)] = i - 1 end
+        local out, acc, bits = {}, 0, 0
+        for i = 1, #data do
+            local value = map[data:byte(i)]
+            if value then
+                acc, bits = acc * 64 + value, bits + 6
+                if bits >= 8 then
+                    bits = bits - 8
+                    local byte = math.floor(acc / 2 ^ bits)
+                    out[#out + 1] = string.char(byte)
+                    acc = acc - byte * 2 ^ bits
+                end
+            end
+        end
+        return table.concat(out)
+    end
+
+    local ICON = Config.IconAsset
+    if ICON == "" then
+        local toAsset = getcustomasset or getsynasset
+        if writefile and toAsset then
+            pcall(function()
+                writefile("BdzHub_icon.jpg", decodeBase64(ICON_B64))
+                ICON = toAsset("BdzHub_icon.jpg")
+            end)
+        end
+    end
+
+    function applyIcon(parent, radius, fallbackSize)
+        if ICON ~= "" then
+            corner(new("ImageLabel", { Image = ICON, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+                ScaleType = Enum.ScaleType.Crop }, parent), radius)
+        else
+            text(parent, "Bdz", fallbackSize, { Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
+        end
+    end
 end
 
 local fovCircle = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
@@ -734,12 +1106,15 @@ local fovCircle = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position =
 new("UICorner", { CornerRadius = UDim.new(1, 0) }, fovCircle)
 stroke(fovCircle, 0, Color3.fromRGB(0, 255, 0))
 
-local main = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+local holder = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(720, 354), BackgroundTransparency = 1, Visible = false }, gui)
+local fader = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, holder)
+local main = new("Frame", { Position = UDim2.fromOffset(32, 12),
     Size = UDim2.fromOffset(656, 330), BackgroundColor3 = Color3.fromRGB(8, 8, 9), BackgroundTransparency = 0.04,
-    BorderSizePixel = 0, Active = true }, gui)
+    BorderSizePixel = 0, Active = true }, holder)
 corner(main, 14)
 stroke(main, 0.75)
-local scale = new("UIScale", { Scale = 1 }, main)
+local scale = new("UIScale", { Scale = 1 }, holder)
 
 if Config.BackgroundImage ~= "" then
     corner(new("ImageLabel", { Image = Config.BackgroundImage, ImageTransparency = 0.75, BackgroundTransparency = 1,
@@ -762,9 +1137,19 @@ notify = function(message)
     toastId = toastId + 1
     local id = toastId
     toast.Text = message
-    toast.Visible = true
+    if not toast.Visible then
+        toast.Position = UDim2.new(0.5, 0, 1, 20)
+        toast.BackgroundTransparency, toast.TextTransparency = 1, 1
+        toast.Visible = true
+    end
+    tween(toast, 0.35, { Position = UDim2.new(0.5, 0, 1, -16), BackgroundTransparency = 0.15, TextTransparency = 0 })
     task.delay(3, function()
-        if id == toastId then toast.Visible = false end
+        if id ~= toastId then return end
+        tween(toast, 0.3, { Position = UDim2.new(0.5, 0, 1, 20), BackgroundTransparency = 1, TextTransparency = 1 },
+            Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.delay(0.3, function()
+            if id == toastId then toast.Visible = false end
+        end)
     end)
 end
 
@@ -806,10 +1191,10 @@ local sidebar = box(main, 6, 6, 157, 318, BLACK, 0.35, 12)
 stroke(sidebar, 0.9)
 local header = box(sidebar, 0, 0, 157, 40)
 header.Active = true
-draggable(header, main)
+draggable(header, holder)
 local logo = box(header, 12, 9, 24, 24, WHITE, 0.94, 6)
 stroke(logo, 0.45)
-text(logo, "TH", 11, { Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
+applyIcon(logo, 6, 9)
 text(header, Config.HubName, 12, { Font = Enum.Font.GothamBlack, Position = UDim2.fromOffset(43, 9),
     Size = UDim2.fromOffset(110, 13) })
 tr(text(header, "", 8, { TextColor3 = MUTED, Position = UDim2.fromOffset(43, 23), Size = UDim2.fromOffset(110, 10) }),
@@ -817,13 +1202,23 @@ tr(text(header, "", 8, { TextColor3 = MUTED, Position = UDim2.fromOffset(43, 23)
 box(sidebar, 8, 40, 141, 1, WHITE, 0.9)
 
 local pages, tabs, currentPage = {}, {}, 1
+local tabPill = box(sidebar, 8, 45, 141, 28, WHITE, 0, 14)
+new("UIGradient", { Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(190, 190, 194)), ColorSequenceKeypoint.new(0.45, WHITE),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 200, 208)),
+}) }, tabPill)
+
 local function showPage(index)
+    local changed = index ~= currentPage
     currentPage = index
     for i = 1, #pages do
-        local selected = i == index
-        pages[i].frame.Visible = selected
-        tabs[i].pill.Visible = selected
-        tabs[i].label.TextColor3 = selected and BLACK or WHITE
+        pages[i].frame.Visible = i == index
+        tween(tabs[i].label, 0.2, { TextColor3 = i == index and BLACK or WHITE })
+    end
+    tween(tabPill, 0.35, { Position = UDim2.fromOffset(8, 45 + (index - 1) * 32) })
+    if changed then
+        pages[index].frame.Position = UDim2.fromOffset(0, 18)
+        tween(pages[index].frame, 0.35, { Position = UDim2.fromOffset(0, 0) })
     end
 end
 
@@ -842,13 +1237,8 @@ local function addPage(vi, en)
     local frame = box(content, 0, 0, 468, 276)
     pages[index] = { frame = frame, left = column(frame, 0), right = column(frame, 237), order = 0 }
 
-    local button = hit(sidebar, { Position = UDim2.fromOffset(8, 45 + (index - 1) * 32), Size = UDim2.fromOffset(141, 28) },
-        function() showPage(index) end)
-    local pill = box(button, 0, 0, 141, 28, WHITE, 0, 14)
-    new("UIGradient", { Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(190, 190, 194)), ColorSequenceKeypoint.new(0.45, WHITE),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 200, 208)),
-    }) }, pill)
+    local button = hit(sidebar, { Position = UDim2.fromOffset(8, 45 + (index - 1) * 32), Size = UDim2.fromOffset(141, 28),
+        ZIndex = 2 }, function() showPage(index) end)
     local icon = box(button, 3, 3, 22, 22, Color3.fromRGB(22, 22, 25), 0, 11)
     -- hai chấm đặc và hai chấm rỗng xếp chéo
     for i, p in ipairs({ { 5, 5 }, { 12, 5 }, { 5, 12 }, { 12, 12 } }) do
@@ -859,7 +1249,7 @@ local function addPage(vi, en)
     local name = text(button, "", 11, { Position = UDim2.fromOffset(33, 0), Size = UDim2.new(1, -36, 1, 0),
         Font = Enum.Font.GothamBold })
     tr(name, vi, en)
-    tabs[index] = { pill = pill, label = name }
+    tabs[index] = { label = name }
     return pages[index]
 end
 
@@ -900,15 +1290,21 @@ local function addToggle(card, vi, en, default, onChange)
         Size = UDim2.fromOffset(31, 18) }, row)
     corner(track, 9)
     local knob = box(track, 2, 2, 14, 14, WHITE, 0, 7)
-    local function draw()
-        track.BackgroundColor3 = WHITE
-        track.BackgroundTransparency = state and 0 or 0.9
-        knob.BackgroundColor3 = state and BLACK or WHITE
-        knob.Position = UDim2.fromOffset(state and 15 or 2, 2)
+    track.BackgroundColor3 = WHITE
+    local function draw(time)
+        local trackGoal = { BackgroundTransparency = state and 0 or 0.9 }
+        local knobGoal = { BackgroundColor3 = state and BLACK or WHITE, Position = UDim2.fromOffset(state and 15 or 2, 2) }
+        if time then
+            tween(track, time, trackGoal)
+            tween(knob, time, knobGoal)
+        else
+            for k, v in pairs(trackGoal) do track[k] = v end
+            for k, v in pairs(knobGoal) do knob[k] = v end
+        end
     end
     local function set(value, silent)
         state = value
-        draw()
+        draw(0.25)
         if not silent then onChange(value) end
     end
     draw()
@@ -969,6 +1365,11 @@ local function addInfo(card, vi, en)
     return label, row
 end
 
+local function addLive(card)
+    local row = addRow(card, 22, "trạng thái", "status")
+    return text(row, "", 10, { TextColor3 = MUTED })
+end
+
 local function addDropdown(card, vi, en, options, onPick)
     local row, entry = addRow(card, 32, vi, en)
     tr(text(row, "", 11, { Size = UDim2.new(0.4, 0, 1, 0) }), vi, en)
@@ -979,13 +1380,24 @@ local function addDropdown(card, vi, en, options, onPick)
     tr(current, "Không", "None")
     local chevron = text(field, "v", 10, { Position = UDim2.new(1, -16, 0, 0), Size = UDim2.new(0, 12, 1, 0) })
     local list = new("ScrollingFrame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
-        Size = UDim2.new(1, 0, 0, math.min(#options, 5) * 27), CanvasSize = UDim2.fromOffset(0, #options * 27),
+        Size = UDim2.new(1, 0, 0, 0), CanvasSize = UDim2.fromOffset(0, #options * 27),
         ScrollBarThickness = 2, LayoutOrder = card.order + 1 }, card.frame)
     new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, list)
     local buttons, selected = {}, nil
+    local listHeight, opened, openId = math.min(#options, 5) * 27, false, 0
     local function open(value)
-        list.Visible = value
-        chevron.Text = value and "^" or "v"
+        if opened == value then return end
+        opened, openId = value, openId + 1
+        local id = openId
+        if value then
+            list.Visible = true
+        else
+            task.delay(0.25, function()
+                if id == openId then list.Visible = false end
+            end)
+        end
+        tween(list, 0.25, { Size = UDim2.new(1, 0, 0, value and listHeight or 0) })
+        tween(chevron, 0.25, { Rotation = value and 180 or 0 })
     end
     local function select(index, silent)
         if selected then buttons[selected].BackgroundTransparency = 1 end
@@ -1006,7 +1418,7 @@ local function addDropdown(card, vi, en, options, onPick)
         text(button, option, 10, { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -10, 1, 0) })
         buttons[i] = button
     end
-    hit(row, nil, function() open(not list.Visible) end)
+    hit(row, nil, function() open(not opened) end)
     entry.close = function() open(false) end
     return select
 end
@@ -1036,7 +1448,7 @@ local infoPage = addPage("Thông tin", "Info")
 local playerPage = addPage("Người chơi", "LocalPlayer")
 local graphicsPage = addPage("Đồ họa / FPS", "Graphics / FPS")
 local aimPage = addPage("Ngắm NPC", "NPC aim")
-local bringPage = addPage("Gom vật (Bring)", "Bring")
+local chestPage = addPage("Rương Blox Fruits", "Blox Chests")
 local eggPage = addPage("Auto Egg", "Auto Egg")
 local musicPage = addPage("Nhạc", "Music")
 
@@ -1068,6 +1480,7 @@ end)
 addSlider(movement, "Lực nhảy", "Jump power", "JumpPower", 50, 350, 5)
 local extra = addCard(playerPage, "right", "Thêm", "Extra")
 addToggle(extra, "Nhảy vô hạn", "Infinite jump", false, function(on) Move.infinite = on end)
+addToggle(extra, "Anti AFK", "Anti AFK", true, function(on) AntiAfk.on = on end)
 
 -- Đồ họa
 local boost = addCard(graphicsPage, "left", "Giảm đồ họa", "Low graphics")
@@ -1105,13 +1518,27 @@ addSlider(aimCard, "Độ bám", "Smoothness", "AimSmooth", 0.05, 1, 0.05)
 local aimOptions = addCard(aimPage, "right", "Tùy chọn", "Options")
 addToggle(aimOptions, "Kiểm tra tường", "Wall check", true, function(on) Config.AimWallCheck = on end)
 
--- Bring
-local bringCard = addCard(bringPage, "left", "Gom vật", "Bring")
-addToggle(bringCard, "Bật Bring", "Enable Bring", false, function(on)
-    Bring.on = on
-    if not on then releaseAll() end
+-- Rương (Blox Fruits)
+local chestCard = addCard(chestPage, "left", "Auto nhặt rương", "Auto chest")
+local setChest
+setChest = addToggle(chestCard, "Bật auto rương", "Enable auto chest", false, function(on)
+    if not on then AutoChest.stop() return end
+    if not startChest() then
+        setChest(false, true)
+        notify("Chỉ chạy trong Blox Fruits (sea 1, 2, 3)")
+    end
 end)
-addInfo(bringCard, "Vật rời và NPC trong 20 studs", "Loose parts and NPCs, 20 studs")
+AutoChest.onStop = function() setChest(false, true) end
+addToggle(chestCard, "Dừng khi cầm đồ quý", "Stop on rare item", true, function(on) AutoChest.keepSafe = on end)
+addSlider(chestCard, "Tốc độ bay", "Fly speed", "ChestSpeed", 100, 350, 10)
+addSlider(chestCard, "Xa hơn thì reset", "Reset if farther", "ChestRange", 500, 3000, 100)
+addSlider(chestCard, "Chờ sau hồi sinh (s)", "Respawn wait (s)", "ChestSpawnDelay", 0.2, 3, 0.1)
+local chestState = addCard(chestPage, "right", "Trạng thái", "Status")
+local sea = currentSea()
+addInfo(chestState, sea and ("Đang ở Sea " .. sea) or "Không phải Blox Fruits", sea and ("Sea " .. sea) or "Not Blox Fruits")
+local chestStatus = addLive(chestState)
+local chestTotal = addLive(chestState)
+addInfo(chestState, "Cất trái vào kho trước khi bật", "Store your fruit first")
 
 -- Egg
 local egg = addCard(eggPage, "left", "Throw An Egg Into Space", "Throw An Egg Into Space")
@@ -1137,6 +1564,7 @@ end)
 setGift = addToggle(egg, "Nhặt quà trên trời", "Sky gift", false, function(on)
     if on then startSkyGift() else stopSkyGift() end
 end)
+local giftInfo = addLive(egg)
 local eggAll = addCard(eggPage, "right", "Nhanh", "Quick")
 addButton(eggAll, "Chạy tất cả Egg", "Enable all", function() setPerfect(true); setCurl(true); setGift(true) end)
 addButton(eggAll, "Tắt tất cả Egg", "Disable all", function() setPerfect(false); setCurl(false); setGift(false) end)
@@ -1196,7 +1624,7 @@ tr(searchBox, "Tìm kiếm...", "Search...", "PlaceholderText")
 connect(searchBox:GetPropertyChangedSignal("Text"), function() applySearch(searchBox.Text) end)
 text(search, "/", 11, { TextColor3 = MUTED, Position = UDim2.new(1, -18, 0, 0), Size = UDim2.new(0, 10, 1, 0) })
 connect(UserInputService.InputBegan, function(input, processed)
-    if not processed and input.KeyCode == Enum.KeyCode.Slash and main.Visible then
+    if not processed and input.KeyCode == Enum.KeyCode.Slash and Window.open then
         task.defer(function() searchBox:CaptureFocus() end)
     end
 end)
@@ -1211,7 +1639,7 @@ hit(icons, { Position = UDim2.fromOffset(6, 0), Size = UDim2.fromOffset(28, 29) 
 hit(icons, { Position = UDim2.fromOffset(38, 0), Size = UDim2.fromOffset(28, 29) }, function() showPage(2) end)
 local grip = box(main, 565, 4, 18, 36)
 grip.Active = true
-draggable(grip, main)
+draggable(grip, holder)
 
 local switch = box(main, 639, 22, 44, 89, BLACK, 0.08, 22)
 stroke(switch, 0.85)
@@ -1233,15 +1661,17 @@ for i, key in ipairs({ "vi", "en" }) do
 end
 
 ---------------------------------------------------------------- NÚT NỔI, CHẤM MÀU, GỠ
-local floating = hit(gui, { Position = UDim2.new(0, 10, 0.28, 0), Size = UDim2.fromOffset(52, 52),
-    BackgroundColor3 = BLACK, BackgroundTransparency = 0.05, Text = "TH", TextColor3 = WHITE, TextSize = 17,
-    Font = Enum.Font.GothamBlack }, function()
-    if not dragMoved then main.Visible = not main.Visible end
-    dragMoved = false
-end)
+local floating = hit(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 36, 0.28, 26),
+    Size = UDim2.fromOffset(52, 52), BackgroundColor3 = BLACK, BackgroundTransparency = 0.05 })
 corner(floating, 26)
 stroke(floating, 0.3)
+applyIcon(floating, 26, 15)
 draggable(floating, floating)
+local press = new("UIScale", { Scale = 1 }, floating)
+connect(floating.MouseButton1Down, function() tween(press, 0.12, { Scale = 0.86 }) end)
+connect(UserInputService.InputEnded, function(input)
+    if pointer(input) then tween(press, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end
+end)
 
 local baseScale, compact = 1, false
 local function fitScale()
@@ -1252,37 +1682,102 @@ local function fitScale()
     scale.Scale = compact and baseScale * 0.75 or baseScale
 end
 
+local setMenu
+local function targetScale() return compact and baseScale * 0.75 or baseScale end
+
+do
+    local function iconSpot()
+        local point = floating.AbsolutePosition + floating.AbsoluteSize / 2 - gui.AbsolutePosition
+        return UDim2.fromOffset(point.X, point.Y)
+    end
+
+    -- mở: bung ra từ icon; đóng: thu về icon
+    function setMenu(open)
+        if Window.open == open then return end
+        if not open and not Window.busy then Window.home = holder.Position end
+        Window.open, Window.busy, Window.gen = open, true, Window.gen + 1
+        local gen = Window.gen
+        local duration = open and 0.5 or 0.35
+        local direction = open and Enum.EasingDirection.Out or Enum.EasingDirection.In
+        if open and not holder.Visible then
+            holder.Position = iconSpot()
+            scale.Scale = targetScale() * 0.15
+            fader.GroupTransparency = 1
+            holder.Visible = true
+        end
+        -- CanvasGroup chỉ dùng lúc chuyển động để khi đứng yên chữ vẫn nét
+        main.Parent = fader
+        fader.Visible = true
+        tween(holder, duration, { Position = open and Window.home or iconSpot() }, Enum.EasingStyle.Quint, direction)
+        tween(scale, duration, { Scale = targetScale() * (open and 1 or 0.15) }, Enum.EasingStyle.Quint, direction)
+        tween(fader, duration * (open and 0.7 or 1), { GroupTransparency = open and 0 or 1 },
+            Enum.EasingStyle.Quad, direction)
+        task.delay(duration, function()
+            if gen ~= Window.gen then return end
+            Window.busy = false
+            main.Parent = holder
+            fader.Visible = false
+            if not open then
+                holder.Visible = false
+                holder.Position = Window.home
+            end
+        end)
+    end
+
+    connect(floating.Activated, function()
+        if not dragMoved then setMenu(not Window.open) end
+        dragMoved = false
+    end)
+
+    local function inside(obj, point)
+        local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+        return point.X >= p.X and point.X <= p.X + s.X and point.Y >= p.Y and point.Y <= p.Y + s.Y
+    end
+    -- không để cú bấm giả lập rơi trúng menu của hub
+    EggAuto.covered = function(point)
+        return inside(floating, point) or (Window.open and (inside(main, point) or inside(switch, point)))
+    end
+end
+
+local closed = false
 local function cleanup()
-    Aim.on, Bring.on = false, false
+    if closed then return end
+    closed = true
+    Aim.on, AntiAfk.on = false, false
+    AutoChest.onStop = nil
+    AutoChest.stop()
     Move.speed, Move.jump, Move.infinite = false, false, false
     boosterRestore()
     smartStop()
-    releaseAll()
     restoreMove({ "WalkSpeed", "JumpPower", "UseJumpPower" })
     stopPerfect()
     stopCurl()
     stopSkyGift()
-    pcall(function() RunService:UnbindFromRenderStep("THAim") end)
+    pcall(function() RunService:UnbindFromRenderStep("BdzAim") end)
     pcall(function() RunService:Set3dRenderingEnabled(true) end)
     for _, c in ipairs(connections) do c:Disconnect() end
     connections = {}
     sound:Stop()
     sound:Destroy()
     gui:Destroy()
-    env.THHubCleanup = nil
+    env.BdzHubCleanup = nil
 end
-env.THHubCleanup = cleanup
+env.BdzHubCleanup = cleanup
 
 local function dot(x, color, onClick)
     local button = hit(main, { Position = UDim2.fromOffset(x, 16), Size = UDim2.fromOffset(12, 12),
         BackgroundColor3 = color, BackgroundTransparency = 0 }, onClick)
     corner(button, 6)
 end
-dot(585, Color3.fromRGB(255, 95, 87), cleanup)
-dot(605, Color3.fromRGB(254, 188, 46), function() main.Visible = false end)
+dot(585, Color3.fromRGB(255, 95, 87), function()
+    setMenu(false)
+    tween(press, 0.35, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+    task.delay(0.4, cleanup)
+end)
+dot(605, Color3.fromRGB(254, 188, 46), function() setMenu(false) end)
 dot(625, Color3.fromRGB(40, 200, 64), function()
     compact = not compact
-    fitScale()
+    tween(scale, 0.3, { Scale = targetScale() })
 end)
 
 local frames, elapsed = 0, 0
@@ -1291,6 +1786,18 @@ connect(RunService.RenderStepped, function(dt)
     if elapsed < 0.5 then return end
     fpsInfo.Text = "FPS: " .. math.floor(frames / elapsed + 0.5)
     playersInfo.Text = (language == "vi" and "Người chơi: " or "Players: ") .. #Players:GetPlayers()
+    local vi = language == "vi"
+    chestStatus.Text = vi and AutoChest.vi or AutoChest.en
+    local now = AutoChest.beliStart and beli()
+    chestTotal.Text = (vi and "Rương: " or "Chests: ") .. AutoChest.count
+        .. (now and (" | Beli +" .. (now - AutoChest.beliStart)) or "")
+    if not EggAuto.skyGift then
+        giftInfo.Text = vi and "Quà trên trời: đang tắt" or "Sky gift: off"
+    elseif not EggAuto.giftSeen then
+        giftInfo.Text = vi and "Chưa thấy TossPresents" or "TossPresents not found"
+    else
+        giftInfo.Text = (vi and "Quà đã bấm: " or "Gifts pressed: ") .. EggAuto.gifts
+    end
     frames, elapsed = 0, 0
 end)
 -- hai dòng trên được cập nhật trực tiếp, bỏ khỏi bảng dịch để không bị ghi đè
@@ -1304,4 +1811,5 @@ end
 fitScale()
 showPage(2)
 setLanguage("vi")
+setMenu(true)
 notify(Config.HubName .. " đã tải xong")
