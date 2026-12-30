@@ -1,7 +1,8 @@
 --[[
   Bdz Hub (Luau, dán vào executor rồi Execute)
-  Người chơi (tốc chạy, nhảy, anti AFK) | Đồ họa/FPS | Ngắm NPC | Rương Blox Fruits | Auto Egg | Nhạc 50 bài
+  Người chơi (tốc chạy, nhảy, anti AFK) | Đồ họa/FPS | Ngắm NPC | Blox Fruits (Rương + ESP Player/Fruit + Bay đến trái) | Auto Egg | Nhạc 50 bài
   Giao diện tự vẽ, không cần thư viện tải từ mạng.
+  Dynamic Island đã tích hợp trực tiếp, không cần ModuleScript riêng.
 
   Trạng thái: CHƯA chạy thử trong game.
 ]]
@@ -22,7 +23,7 @@ local GuiService = game:GetService("GuiService")
 local LocalPlayer = Players.LocalPlayer
 local env = (getgenv and getgenv()) or _G
 -- gỡ bản đang chạy (kể cả các bản Aero cũ) trước khi nạp lại
-for _, key in ipairs({ "BdzHubCleanup", "THHubCleanup", "AeroHubCleanup", "AeroHubUnload" }) do
+for _, key in ipairs({ "BdzHubCleanup", "THHubCleanup", "AeroHubCleanup", "AeroHubUnload", "AeroHubCleanup" }) do
     if env[key] then pcall(env[key]) end
     env[key] = nil
 end
@@ -42,9 +43,8 @@ local Config = {
     AimSmooth = 0.35,
     AimTargetPart = "Head",
     AimWallCheck = true,
-    ChestSpeed = 300,           -- studs/giây khi bay tới rương
-    ChestRange = 1200,          -- xa hơn thì reset rồi dịch chuyển
-    ChestSpawnDelay = 0.6,      -- giây chờ sau hồi sinh
+    ChestSpeed = 300,           -- studs/giây khi bay tới rương/đảo
+    FruitFlySpeed = 300,        -- studs/giây khi bay tới trái
 }
 
 -- icon menu (ảnh JPEG 192x192 mã hóa base64)
@@ -52,7 +52,7 @@ local ICON_B64 = [[
 /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4e
 Hh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCADAAMADASIAAhEBAxEB/8QAHQAAAQQDAQEAAAAAAAAAAAAAAwECBAUGBwgACf/EAEkQAAIBAwIDBQQFCQMKBwAAAAECAwAEEQUhBhIxE0FRYXEHIoGRCBQyobEVI0JSYpLBwtGCouEWM1Nj
 coOTsrPxJCY0Q8PS8P/EABkBAAMBAQEAAAAAAAAAAAAAAAABAgMEBf/EACERAQEAAwADAQADAQEAAAAAAAABAgMREiExBCJRoTJB/9oADAMBAAIRAxEAPwDmsvmEL99AwS1S1iUJk9aAw3rq6w4n2E8KgCUEmjXt7Kki9jIUTwBqpyR0pSxJ
-3NaTbZOJutbWd2ZJArADPfirxu0hmUFAyEAgisQ7Vo8ctWMWpSugzIQQMVvq3T5WOeq34vb+5gIKug8tqxq95XUgCvXN8XbDbkd9QbibwNGzdKMNfEK4h94+VRpFANSpJNj41GkI3JIArlvHROgt1BobEAHJ2FTLe0mnGQvIh/Sbv9B31Ptr
+3NaTbZOJutbWd2ZJArADPfirxu0hmUFAyEAgisQ7Vo8ctWMWpSugzIQQMVvq3T5WOeq34vb+5gIKug8tqxq95XUgCvXN8XbDbkd9QbibwNGzdKMNfEK4h94+VRpFANSpJNj41GkI3JIArlvHROgt1BobEAHJ2FTLe0mnGQvIh/Sbv9B31Ptv
 GCEghed+vM2//asrWkxVNvaXMw5gnIh/Sfb/ABNOu4EtykYkZ5Dux6AD0q5uJFiiaVzsB8T5VQuzySNI/wBpjk+XlSneneR7GTjvpH67dKXJ5ge/NeIyxx0ztWrMsYz1p4TbcUWCPOKkiE9OXrVTG1NykLpmjy3p512QdTVxHw5hh1Pwo3Dk
 N4k6xRxMzE+6oHWtk2tjJaQNHeWXaSyKCpHTcbCu/R+bHLH3HJu35Y3kayktpLXmQRg56Eb4qNdLIq+8DnzrcNrwhPBac1xCgMnvYAyR61i/FGjrCpAiUtitcvzWTrLD9Mt419HG7ksxAHdQriIDYVY3EMie7y4HpQDbt1NcdwdMqQVNDkSp
 rpt0pkkeR0rjdSAUxXsYqSYjTSvdiiBHcFt6WMEd9PdMbihk7b05SsCuFIYkmojyZai3V0MFVAJ6U62sGkYSXHMq/qA7n18PSllkMcUaOOSaQiJebHVu4fH+FTreyijIZ/zrjoSNh6CpfKEUKihVGwAGwpO+otrWThpFepxplI0S/tZrp0Al
@@ -62,10 +62,10 @@ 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
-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
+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
-wVfmMibYA6b+v4Vz5rVqwZxIpbJ3J3J866g9r1rb9jHhV7SQl9hsqjYAeu5rQmu2ilm2rtu3zkrmmvwvprG606PEs4Ue4MKO4sen8T8Kx26gdM7ZHiK2PqdlHFbxu6jAzIEP6bHYA+QAyfXHfWL6yO1RJGJ7ce6/u7MO5sjv7vgKzsjWViEi
-nfxoDjBq4uII2VmJw22BjrVXcQsM4NZ5RcRGB5s5pjjvp7gjqKGelZKhjmmGnv0oZYUG9SZ3prN4U3J8aC4JkV7I8aH60maBwUlfGhEUtKKDMpaUrnoab0oBRTsU0UvoaAa7KmOY4z0HefTxo8VrdTDmCpCO7tM5PwHT/wDbV7To+eeXBCOM
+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
@@ -73,11 +73,11 @@ fLJzWI31wcmrs8fTXG9Uusl5W5nOcAKB4AVi+oRjfIrJb6UNnJqhviGBxU9XxjF3H1wMVWXCEHpV9dpl
 Aaf7IOCrxExi5uI5DjfDxjl/6NakmHKfKolUgyr86iyZFTJgd8VEY560GCSe8Gsu4S4Vk4i4D4nvbZS1zorLfKB1aLljWUfutzf2KxQ7V0D9DSOKabiSOaMSxSxckiEbMp7MEfEZFTQ52dOQnNDc8qMx6AZrLfaRwvLwrxrqugPkpZzlYWP6
 cJ96NvihX45rErxCLabb9A/hTBe+nKaYp5lDDcEZp2cUA8daejZoYNEUigU491R9NH/hIz4rR87ZNB03/wBHFn9QfhQEhlzTGRWxzKCAcjPjUXVp5IFiMbEFidgBv0oVpcXso98wqe7mXr99AbwGpkspY5A3xmmPqDFgScAtWNR3f2iW36U4
 XjF1Uttkn7q6/JxTFkT6jhSSw+dNa85x129ax66ufc64BNKLkgD3jSt608VndNzA4NVVwxGd6Vrgno1AlcEbmoVAJZRzcpO+M0O3UT6jaQ4zzzoPhzAn7hTbiLMRvN8JKsH7yM38oqy9n9odR470e0xkPPv/AMv8wrPKtI6Y9sGgfWfYRJbR
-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
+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
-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
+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
@@ -515,7 +515,7 @@ local function aimStep()
 end
 RunService:BindToRenderStep("BdzAim", Enum.RenderPriority.Camera.Value + 1, aimStep)
 
----------------------------------------------------------------- AUTO RƯƠNG (Blox Fruits sea 1, 2, 3)
+---------------------------------------------------------------- AUTO RƯƠNG + HÀM DÙNG CHUNG (Blox Fruits sea 1, 2, 3)
 local AutoChest, startChest, currentSea, beli
 do
     local SEA_BY_PLACE = {
@@ -526,7 +526,7 @@ do
     -- đồ mất khi chết: đang cầm thì KHÔNG reset
     local KEEP_ITEMS = { "God's Chalice", "Fist of Darkness", "Sweet Chalice", "Hallow Essence", " Fruit" }
 
-    AutoChest = { on = false, run = 0, keepSafe = true, count = 0, fails = 0, lastReset = -100,
+    AutoChest = { on = false, run = 0, keepSafe = true, count = 0, fails = 0,
         noclip = {}, visited = {}, skip = setmetatable({}, { __mode = "k" }), cache = {}, cacheAt = -100,
         vi = "Đang tắt", en = "Off" }
 
@@ -630,8 +630,8 @@ do
         AutoChest.noclip = {}
     end
 
-    -- bay tới rương trong cùng khu vực (xuyên vật cản)
-    local function glide(goal, run)
+    -- Bay liên tục tới mục tiêu ở mọi khoảng cách; không reset hay dịch chuyển tức thời.
+    local function glide(goal, run, speed)
         local _, _, startChar = alive()
         while startChar and AutoChest.run == run do
             local _, dt = RunService.Stepped:Wait()
@@ -644,7 +644,8 @@ do
                 end
             end
             local delta = goal - root.Position
-            local step = Config.ChestSpeed * math.min(dt, 0.1)
+            local flySpeed = tonumber(speed) or Config.ChestSpeed
+            local step = flySpeed * math.min(dt, 0.1)
             root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
             if delta.Magnitude <= step then
                 root.CFrame = CFrame.new(goal)
@@ -672,45 +673,6 @@ do
         AutoChest.skip[chest] = os.clock() + 90
     end
 
-    -- reset nhân vật -> chờ hồi sinh -> dịch chuyển tới nơi mới
-    local function resetAndTeleport(goal, run)
-        local cooldown = AutoChest.lastReset + 4 - os.clock()
-        if cooldown > 0 then task.wait(cooldown) end
-        pcall(function() LocalPlayer:RequestStreamAroundAsync(goal, 5) end)
-        local _, hum, oldChar = alive()
-        if AutoChest.run ~= run or not hum or (AutoChest.keepSafe and carriedValuable()) then return false end
-        AutoChest.lastReset = os.clock()
-        releaseBody()
-        hum.Health = 0
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Dead) end)
-        pcall(function() oldChar:BreakJoints() end)
-
-        local deadline, newChar = os.clock() + 20, nil
-        while not newChar and os.clock() < deadline do
-            task.wait(0.1)
-            if AutoChest.run ~= run then return false end
-            local _, _, char = alive()
-            if char ~= oldChar then newChar = char end
-        end
-        if not newChar then return false end
-        task.wait(Config.ChestSpawnDelay) -- đợi game đặt xong vị trí hồi sinh
-        local root = alive()
-        if AutoChest.run ~= run or not root then return false end
-        root.Anchored = true -- đứng yên tới khi đảo tải xong, khỏi rơi xuống biển
-        AutoChest.anchored = root
-        root.CFrame = CFrame.new(goal)
-
-        task.wait(1)
-        deadline = os.clock() + 2
-        while AutoChest.run == run and os.clock() < deadline do
-            local _, _, dist = nearestChest(goal)
-            if dist and dist <= Config.ChestRange then break end
-            task.wait(0.25)
-        end
-        root = alive()
-        return AutoChest.run == run and root ~= nil and (root.Position - goal).Magnitude < 400
-    end
-
     function AutoChest.stop()
         if not AutoChest.on then return end
         AutoChest.on = false
@@ -719,6 +681,14 @@ do
         say("Đang tắt", "Off")
         if AutoChest.onStop then AutoChest.onStop() end
     end
+
+    -- xuất các hàm nội bộ ra ngoài để bay tới trái dùng chung
+    AutoChest.releaseBody = releaseBody
+    AutoChest.carriedValuable = carriedValuable
+    AutoChest.alive = alive
+    AutoChest.glide = glide
+    AutoChest.pivotOf = pivotOf
+    AutoChest.say = say
 
     local function chestStep(run)
         local risk = AutoChest.keepSafe and carriedValuable()
@@ -731,44 +701,49 @@ do
         local root = alive()
         if not root then task.wait(0.5) return end
 
-        local chest, pos, dist = nearestChest(root.Position)
-        if chest and dist <= Config.ChestRange then
+        local chest, pos = nearestChest(root.Position)
+        if chest then
             releaseBody()
-            say("Đang tới rương", "Going to chest")
-            if glide(pos + Vector3.new(0, 2, 0), run) then
-                releaseBody()
+            say("Đang bay tới rương", "Flying to chest")
+            local arrived = glide(pos + Vector3.new(0, 2, 0), run, Config.ChestSpeed)
+            if AutoChest.run ~= run then return end
+            releaseBody()
+            if arrived then
+                AutoChest.fails = 0
                 collectChest(chest, run)
+            else
+                AutoChest.fails = AutoChest.fails + 1
+                if AutoChest.fails >= 3 then
+                    AutoChest.stop()
+                    say("Dừng: không thể bay tới rương", "Stopped: could not reach chest")
+                    notify("Không thể bay tới rương sau 3 lần thử")
+                end
             end
             return
         end
 
-        local goal, island
-        if chest then
-            goal = pos + Vector3.new(0, 6, 0)
-            say("Reset, tới rương ở xa", "Reset, far chest")
-        else
-            island = nextIsland(root.Position)
-            if not island then
-                say("Chờ rương hồi lại", "Waiting for chests")
-                task.wait(3)
-                return
-            end
-            goal = island.pos + Vector3.new(0, 30, 0)
-            say("Reset, tới " .. island.name, "Reset, to " .. island.name)
+        local island = nextIsland(root.Position)
+        if not island then
+            say("Chờ rương hồi lại", "Waiting for chests")
+            task.wait(3)
+            return
         end
 
-        local arrived = resetAndTeleport(goal, run)
+        local goal = island.pos + Vector3.new(0, 30, 0)
+        say("Đang bay tới " .. island.name, "Flying to " .. island.name)
+        local arrived = glide(goal, run, Config.ChestSpeed)
         if AutoChest.run ~= run then return end
-        if island then AutoChest.visited[island.name] = true end
+        releaseBody()
+
         if arrived then
+            AutoChest.visited[island.name] = true
             AutoChest.fails = 0
         else
-            if chest then AutoChest.skip[chest] = os.clock() + 90 end
             AutoChest.fails = AutoChest.fails + 1
             if AutoChest.fails >= 3 then
                 AutoChest.stop()
-                say("Dừng: dịch chuyển lỗi 3 lần", "Stopped: teleport failed 3x")
-                notify("Dịch chuyển bị kéo về 3 lần, thử tăng 'Chờ sau hồi sinh'")
+                say("Dừng: không thể bay tới đảo", "Stopped: could not reach island")
+                notify("Không thể bay tới đảo sau 3 lần thử")
             end
         end
     end
@@ -1282,6 +1257,8 @@ local function addRow(card, height, vi, en)
     return row, entry
 end
 
+local Island
+
 local function addToggle(card, vi, en, default, onChange)
     local state = default
     local row = addRow(card, 30, vi, en)
@@ -1303,11 +1280,13 @@ local function addToggle(card, vi, en, default, onChange)
         end
     end
     local function set(value, silent)
-        state = value
+        state = value == true
         draw(0.25)
-        if not silent then onChange(value) end
+        if Island then Island.set(vi, en, state) end
+        if not silent then onChange(state) end
     end
     draw()
+    if state and Island then Island.set(vi, en, true) end
     hit(row, nil, function() set(not state) end)
     return set
 end
@@ -1443,12 +1422,431 @@ local function applySearch(query)
     end
 end
 
+---------------------------------------------------------------- ESP (chỉ đọc vị trí, vẽ nhãn 2D)
+local ESP = {
+    playersOn = false,
+    fruitsOn = false,
+    showDist = true,
+    playerLabels = {},
+    fruitLabels = {},
+    fruitCache = {},
+    fruitCacheAt = 0,
+}
+
+local espGui = new("ScreenGui", { Name = "BdzESP", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 997 }, nil)
+if not pcall(function() espGui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end) then
+    espGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function makeEspLabel(color)
+    return new("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12,
+        TextColor3 = color, TextStrokeTransparency = 0.1, TextStrokeColor3 = BLACK, Visible = false }, espGui)
+end
+
+local function getPlayerEsp(player)
+    local l = ESP.playerLabels[player]
+    if not l then
+        l = { name = makeEspLabel(WHITE), info = makeEspLabel(Color3.fromRGB(200, 200, 205)) }
+        ESP.playerLabels[player] = l
+    end
+    return l
+end
+
+local function getFruitEsp(obj)
+    local l = ESP.fruitLabels[obj]
+    if not l then
+        l = makeEspLabel(Color3.fromRGB(255, 215, 0))
+        ESP.fruitLabels[obj] = l
+    end
+    return l
+end
+
+local function scanFruits(force)
+    local now = os.clock()
+    if not force and now - ESP.fruitCacheAt < 0.5 then return ESP.fruitCache end
+    ESP.fruitCacheAt = now
+    local list, seen = {}, {}
+    local function addObj(obj)
+        if not obj or seen[obj] then return end
+        seen[obj] = true
+        local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+        if part and part:IsDescendantOf(Workspace) then
+            list[#list + 1] = { obj = obj, part = part, name = obj.Name }
+        end
+    end
+    for _, obj in ipairs(CollectionService:GetTagged("_FruitTagged")) do addObj(obj) end
+    for _, obj in ipairs(CollectionService:GetTagged("Fruit")) do addObj(obj) end
+    for _, name in ipairs({ "Fruits", "_Fruit", "Fruit", "FruitSpawns" }) do
+        local folder = Workspace:FindFirstChild(name)
+        if folder then
+            for _, child in ipairs(folder:GetChildren()) do addObj(child) end
+        end
+    end
+    for _, child in ipairs(Workspace:GetChildren()) do
+        if child ~= LocalPlayer.Character and (child:IsA("Model") or child:IsA("BasePart")) then
+            local n = child.Name
+            if n:find("Fruit", 1, true) and not n:find("Spawn", 1, true) then
+                addObj(child)
+            end
+        end
+    end
+    ESP.fruitCache = list
+    return list
+end
+
+local function updateESP(dt)
+    local camera = Workspace.CurrentCamera
+    if not camera then return end
+    local camPos = camera.CFrame.Position
+
+    -- Player ESP
+    for _, player in ipairs(Players:GetPlayers()) do
+        local l = ESP.playerLabels[player]
+        if player == LocalPlayer or not ESP.playersOn then
+            if l then l.name.Visible = false; l.info.Visible = false end
+        else
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+            if hum and hum.Health > 0 and head then
+                local sp, onScreen = camera:WorldToViewportPoint(head.Position)
+                if onScreen then
+                    l = getPlayerEsp(player)
+                    l.name.Text = player.DisplayName
+                    l.name.Visible = true
+                    l.name.Position = UDim2.new(0, sp.X - 70, 0, sp.Y - 28)
+                    l.name.Size = UDim2.fromOffset(140, 16)
+                    local dist = (camPos - head.Position).Magnitude
+                    l.info.Text = string.format("%d%%", math.floor(hum.Health / math.max(1, hum.MaxHealth) * 100 + 0.5))
+                        .. (ESP.showDist and string.format(" · %dm", math.floor(dist)) or "")
+                    l.info.Visible = true
+                    l.info.Position = UDim2.new(0, sp.X - 70, 0, sp.Y - 12)
+                    l.info.Size = UDim2.fromOffset(140, 14)
+                else
+                    l = ESP.playerLabels[player]
+                    if l then l.name.Visible = false; l.info.Visible = false end
+                end
+            else
+                l = ESP.playerLabels[player]
+                if l then l.name.Visible = false; l.info.Visible = false end
+            end
+        end
+    end
+
+    -- Fruit ESP
+    if not ESP.fruitsOn then
+        for _, l in pairs(ESP.fruitLabels) do l.Visible = false end
+    else
+        local list = scanFruits(false)
+        local alive = {}
+        for _, item in ipairs(list) do
+            local part = item.part
+            if part and part:IsDescendantOf(Workspace) then
+                alive[item.obj] = true
+                local sp, onScreen = camera:WorldToViewportPoint(part.Position)
+                if onScreen then
+                    local l = getFruitEsp(item.obj)
+                    local dist = (camPos - part.Position).Magnitude
+                    l.Text = item.name .. (ESP.showDist and string.format(" · %dm", math.floor(dist)) or "")
+                    l.Visible = true
+                    l.Position = UDim2.new(0, sp.X - 80, 0, sp.Y - 12)
+                    l.Size = UDim2.fromOffset(160, 16)
+                else
+                    local l = ESP.fruitLabels[item.obj]
+                    if l then l.Visible = false end
+                end
+            end
+        end
+        for obj, l in pairs(ESP.fruitLabels) do
+            if not alive[obj] then
+                l:Destroy()
+                ESP.fruitLabels[obj] = nil
+            end
+        end
+    end
+end
+
+connect(Players.PlayerRemoving, function(player)
+    local l = ESP.playerLabels[player]
+    if l then
+        l.name:Destroy()
+        l.info:Destroy()
+        ESP.playerLabels[player] = nil
+    end
+end)
+
+local espAccum = 0
+connect(RunService.RenderStepped, function(dt)
+    espAccum = espAccum + dt
+    if espAccum >= 1 / 45 then
+        espAccum = 0
+        pcall(updateESP, dt)
+    end
+end)
+
+function ESP.destroy()
+    for _, l in pairs(ESP.playerLabels) do
+        l.name:Destroy()
+        l.info:Destroy()
+    end
+    for _, l in pairs(ESP.fruitLabels) do l:Destroy() end
+    ESP.playerLabels, ESP.fruitLabels, ESP.fruitCache = {}, {}, {}
+    if espGui then pcall(function() espGui:Destroy() end) end
+end
+
+---------------------------------------------------------------- BAY ĐẾN TRÁI
+local FruitFly = { on = false, busy = false, vi = "Đang tắt", en = "Off", token = 0, giftSeen = false }
+local setAutoFlyToggle
+
+local function setFlyStatus(vi, en)
+    FruitFly.vi, FruitFly.en = vi, en
+end
+
+local function pickFruit(part)
+    local root, hum = AutoChest.alive()
+    if not root or not part then return end
+    if firetouchinterest then
+        pcall(firetouchinterest, root, part, 0)
+        pcall(firetouchinterest, root, part, 1)
+    end
+    local prompt = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+        or (part.Parent and part.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
+    if prompt and fireproximityprompt then pcall(fireproximityprompt, prompt) end
+    if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end) end
+end
+
+local function stopFruitFly(silent)
+    if not FruitFly.on and not FruitFly.busy then return end
+    FruitFly.on, FruitFly.busy = false, false
+    FruitFly.token = FruitFly.token + 1
+    AutoChest.run = AutoChest.run + 1
+    AutoChest.releaseBody()
+    setFlyStatus("Đang tắt", "Off")
+    if setAutoFlyToggle and not silent then setAutoFlyToggle(false, true) end
+end
+
+local function flyToNearestFruit(oneShot)
+    if FruitFly.busy then return end
+    local root = AutoChest.alive()
+    if not root then
+        if not oneShot then stopFruitFly() end
+        return
+    end
+    if AutoChest.on then AutoChest.stop() end
+
+    local list = scanFruits(true)
+    local best, bestDist, bestPart
+    for _, item in ipairs(list) do
+        local part = item.part
+        if part and part:IsDescendantOf(Workspace) then
+            local d = (part.Position - root.Position).Magnitude
+            if not bestDist or d < bestDist then
+                best, bestDist, bestPart = item, d, part
+            end
+        end
+    end
+    if not best then
+        setFlyStatus("Không thấy trái", "No fruit")
+        if not oneShot then stopFruitFly() end
+        return
+    end
+
+    FruitFly.busy = true
+    local myToken = FruitFly.token + 1
+    FruitFly.token = myToken
+    local run = AutoChest.run + 1
+    AutoChest.run = run
+
+    task.spawn(function()
+        local goal = bestPart.Position + Vector3.new(0, 4, 0)
+        setFlyStatus("Đang bay tới " .. best.name, "Flying to " .. best.name)
+        local arrived = AutoChest.glide(goal, run, Config.FruitFlySpeed)
+
+        if FruitFly.token ~= myToken then return end
+        AutoChest.releaseBody()
+        if arrived and bestPart and bestPart:IsDescendantOf(Workspace) then
+            pickFruit(bestPart)
+            task.wait(0.5)
+        end
+        if FruitFly.token ~= myToken then return end
+        if not oneShot then
+            setFlyStatus("Chờ trái tiếp theo", "Waiting next fruit")
+        else
+            setFlyStatus("Xong", "Done")
+        end
+        FruitFly.busy = false
+    end)
+end
+
+local function startFruitFly(oneShot)
+    if oneShot then
+        flyToNearestFruit(true)
+        return
+    end
+    if FruitFly.on then return end
+    FruitFly.on = true
+    local myToken = FruitFly.token + 1
+    FruitFly.token = myToken
+    task.spawn(function()
+        while FruitFly.on and FruitFly.token == myToken do
+            if not FruitFly.busy then
+                flyToNearestFruit(false)
+            end
+            task.wait(0.5)
+        end
+    end)
+end
+
+---------------------------------------------------------------- DYNAMIC ISLAND (tích hợp trực tiếp)
+Island = (function()
+    local HEADER, ROW, MAX_ROWS = 32, 22, 6
+    local SMALL_W, WIDE_W = 160, 230
+    local active, rows = {}, {}
+    local expanded, flashMessage = false, nil
+    local flashId, openId = 0, 0
+    local destroyed = false
+
+    local pill = new("TextButton", {
+        Name = "BdzDynamicIsland", AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(SMALL_W, HEADER),
+        BackgroundColor3 = BLACK, BorderSizePixel = 0, AutoButtonColor = false,
+        Text = "", ClipsDescendants = true, ZIndex = 50,
+    }, gui)
+    local round = new("UICorner", { CornerRadius = UDim.new(0, HEADER / 2) }, pill)
+    new("UIStroke", { Color = WHITE, Transparency = 0.85, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, pill)
+
+    local dot = new("Frame", { Position = UDim2.fromOffset(13, HEADER / 2 - 4),
+        Size = UDim2.fromOffset(8, 8), BackgroundColor3 = GREY, BorderSizePixel = 0, ZIndex = 51 }, pill)
+    new("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+
+    local title = new("TextLabel", { Position = UDim2.fromOffset(28, 0),
+        Size = UDim2.new(1, -40, 0, HEADER), BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
+        TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+        Text = "", ZIndex = 51 }, pill)
+
+    local list = new("ScrollingFrame", { Position = UDim2.fromOffset(28, HEADER),
+        Size = UDim2.new(1, -40, 1, -HEADER - 8), BackgroundTransparency = 1,
+        BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 2, Visible = false, ZIndex = 51 }, pill)
+    new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, list)
+
+    local function labelOf(item)
+        return language == "vi" and item.vi or item.en
+    end
+
+    local function render()
+        if destroyed then return end
+        local count = #active
+        local open = expanded and count > 0
+        local width, height = SMALL_W, HEADER
+        if open then
+            width, height = WIDE_W, HEADER + math.min(count, MAX_ROWS) * ROW + 8
+        elseif flashMessage then
+            width = WIDE_W
+        end
+
+        if flashMessage then
+            title.Text = language == "vi" and flashMessage.vi or flashMessage.en
+        elseif count == 0 then
+            title.Text = language == "vi" and "Chưa bật gì" or "Nothing enabled"
+        elseif count == 1 and not open then
+            title.Text = labelOf(active[1])
+        else
+            title.Text = (language == "vi" and "Đang bật: " or "Active: ") .. count
+        end
+
+        list.Visible = open
+        tween(dot, 0.3, { BackgroundColor3 = count > 0 and Color3.fromRGB(48, 209, 88) or GREY })
+        tween(pill, 0.35, { Size = UDim2.fromOffset(width, height) }, Enum.EasingStyle.Back)
+        tween(round, 0.35, { CornerRadius = UDim.new(0, open and 20 or HEADER / 2) })
+    end
+
+    local function flash(vi, en)
+        flashId = flashId + 1
+        local id = flashId
+        flashMessage = { vi = vi, en = en }
+        render()
+        task.delay(1.6, function()
+            if id ~= flashId then return end
+            flashMessage = nil
+            render()
+        end)
+    end
+
+    local function setExpanded(value)
+        openId = openId + 1
+        local id = openId
+        expanded = value and #active > 0
+        render()
+        if expanded then
+            task.delay(4, function()
+                if id == openId then setExpanded(false) end
+            end)
+        end
+    end
+
+    connect(pill.Activated, function()
+        setExpanded(not expanded)
+    end)
+
+    local api = {}
+    function api.set(vi, en, on)
+        if destroyed then return end
+        local key = vi
+        local index
+        for i, item in ipairs(active) do
+            if item.key == key then index = i; break end
+        end
+
+        if on and not index then
+            local item = { key = key, vi = vi, en = en }
+            active[#active + 1] = item
+            local row = new("TextLabel", { Size = UDim2.new(1, 0, 0, ROW),
+                LayoutOrder = #active, BackgroundTransparency = 1,
+                Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = WHITE,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd, Text = labelOf(item), ZIndex = 52 }, list)
+            rows[key] = row
+            flash("Bật: " .. vi, "Enabled: " .. en)
+        elseif not on and index then
+            table.remove(active, index)
+            if rows[key] then rows[key]:Destroy() end
+            rows[key] = nil
+            for i, item in ipairs(active) do
+                local activeRow = rows[item.key]
+                if activeRow then activeRow.LayoutOrder = i end
+            end
+            if #active == 0 then expanded = false end
+            flash("Tắt: " .. vi, "Disabled: " .. en)
+        end
+    end
+
+    function api.setLanguage(value)
+        for _, item in ipairs(active) do
+            local row = rows[item.key]
+            if row then row.Text = labelOf(item) end
+        end
+        render()
+    end
+
+    function api.destroy()
+        if destroyed then return end
+        destroyed = true
+        pill:Destroy()
+        active, rows = {}, {}
+    end
+
+    render()
+    return api
+end)()
+
 ---------------------------------------------------------------- CÁC TRANG
 local infoPage = addPage("Thông tin", "Info")
 local playerPage = addPage("Người chơi", "LocalPlayer")
 local graphicsPage = addPage("Đồ họa / FPS", "Graphics / FPS")
 local aimPage = addPage("Ngắm NPC", "NPC aim")
-local chestPage = addPage("Rương Blox Fruits", "Blox Chests")
+local bloxPage = addPage("Blox Fruits", "Blox Fruits")
 local eggPage = addPage("Auto Egg", "Auto Egg")
 local musicPage = addPage("Nhạc", "Music")
 
@@ -1518,8 +1916,8 @@ addSlider(aimCard, "Độ bám", "Smoothness", "AimSmooth", 0.05, 1, 0.05)
 local aimOptions = addCard(aimPage, "right", "Tùy chọn", "Options")
 addToggle(aimOptions, "Kiểm tra tường", "Wall check", true, function(on) Config.AimWallCheck = on end)
 
--- Rương (Blox Fruits)
-local chestCard = addCard(chestPage, "left", "Auto nhặt rương", "Auto chest")
+-- Blox Fruits (Rương + ESP + Bay đến trái)
+local chestCard = addCard(bloxPage, "left", "Auto nhặt rương", "Auto chest")
 local setChest
 setChest = addToggle(chestCard, "Bật auto rương", "Enable auto chest", false, function(on)
     if not on then AutoChest.stop() return end
@@ -1531,14 +1929,29 @@ end)
 AutoChest.onStop = function() setChest(false, true) end
 addToggle(chestCard, "Dừng khi cầm đồ quý", "Stop on rare item", true, function(on) AutoChest.keepSafe = on end)
 addSlider(chestCard, "Tốc độ bay", "Fly speed", "ChestSpeed", 100, 350, 10)
-addSlider(chestCard, "Xa hơn thì reset", "Reset if farther", "ChestRange", 500, 3000, 100)
-addSlider(chestCard, "Chờ sau hồi sinh (s)", "Respawn wait (s)", "ChestSpawnDelay", 0.2, 3, 0.1)
-local chestState = addCard(chestPage, "right", "Trạng thái", "Status")
+
+local chestState = addCard(bloxPage, "right", "Trạng thái", "Status")
 local sea = currentSea()
 addInfo(chestState, sea and ("Đang ở Sea " .. sea) or "Không phải Blox Fruits", sea and ("Sea " .. sea) or "Not Blox Fruits")
 local chestStatus = addLive(chestState)
 local chestTotal = addLive(chestState)
 addInfo(chestState, "Cất trái vào kho trước khi bật", "Store your fruit first")
+
+-- ESP trong Blox Fruits
+local espCard = addCard(bloxPage, "left", "ESP", "ESP")
+addToggle(espCard, "ESP người chơi", "ESP Players", false, function(on) ESP.playersOn = on end)
+addToggle(espCard, "ESP trái", "ESP Fruits", false, function(on) ESP.fruitsOn = on end)
+addToggle(espCard, "Hiện khoảng cách", "Show distance", true, function(on) ESP.showDist = on end)
+
+-- Bay đến trái
+local fruitFlyCard = addCard(bloxPage, "right", "Bay đến trái", "Fly to fruit")
+setAutoFlyToggle = addToggle(fruitFlyCard, "Tự bay đến trái", "Auto fly to fruit", false, function(on)
+    if on then startFruitFly(false) else stopFruitFly(true) end
+end)
+addButton(fruitFlyCard, "Bay tới trái gần nhất", "Fly to nearest fruit", function() startFruitFly(true) end)
+addButton(fruitFlyCard, "Dừng bay", "Stop flying", function() stopFruitFly() end)
+addSlider(fruitFlyCard, "Tốc độ bay trái", "Fruit fly speed", "FruitFlySpeed", 100, 600, 10)
+local fruitFlyInfo = addLive(fruitFlyCard)
 
 -- Egg
 local egg = addCard(eggPage, "left", "Throw An Egg Into Space", "Throw An Egg Into Space")
@@ -1646,6 +2059,7 @@ stroke(switch, 0.85)
 local languageButtons = {}
 local function setLanguage(value)
     language = value
+    if Island then Island.setLanguage(value) end
     for _, item in ipairs(translated) do item[1][item[2]] = value == "vi" and item[3] or item[4] end
     for key, button in pairs(languageButtons) do
         button.BackgroundTransparency = key == value and 0 or 1
@@ -1746,6 +2160,8 @@ local function cleanup()
     Aim.on, AntiAfk.on = false, false
     AutoChest.onStop = nil
     AutoChest.stop()
+    stopFruitFly(true)
+    ESP.destroy()
     Move.speed, Move.jump, Move.infinite = false, false, false
     boosterRestore()
     smartStop()
@@ -1753,6 +2169,7 @@ local function cleanup()
     stopPerfect()
     stopCurl()
     stopSkyGift()
+    if Island then Island.destroy() end
     pcall(function() RunService:UnbindFromRenderStep("BdzAim") end)
     pcall(function() RunService:Set3dRenderingEnabled(true) end)
     for _, c in ipairs(connections) do c:Disconnect() end
@@ -1791,6 +2208,7 @@ connect(RunService.RenderStepped, function(dt)
     local now = AutoChest.beliStart and beli()
     chestTotal.Text = (vi and "Rương: " or "Chests: ") .. AutoChest.count
         .. (now and (" | Beli +" .. (now - AutoChest.beliStart)) or "")
+    fruitFlyInfo.Text = vi and FruitFly.vi or FruitFly.en
     if not EggAuto.skyGift then
         giftInfo.Text = vi and "Quà trên trời: đang tắt" or "Sky gift: off"
     elseif not EggAuto.giftSeen then
