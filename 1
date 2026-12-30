@@ -1,6 +1,6 @@
 --[[
   Bdz Hub (Luau, dán vào executor rồi Execute)
-  Người chơi (tốc chạy, nhảy, anti AFK) | Đồ họa/FPS | Ngắm NPC | Blox Fruits (Rương + ESP Player/Fruit + Bay đến trái) | Auto Egg | Nhạc 50 bài
+  Người chơi (tốc chạy, nhảy, anti AFK) | Đồ họa/FPS | Ngắm Player | Blox Fruits (Rương + ESP Player/Fruit + Bay đến trái) | Auto Egg | Nhạc 50 bài
   Giao diện tự vẽ, không cần thư viện tải từ mạng.
   Dynamic Island đã tích hợp trực tiếp, không cần ModuleScript riêng.
 
@@ -43,6 +43,8 @@ local Config = {
     AimSmooth = 0.35,
     AimTargetPart = "Head",
     AimWallCheck = true,
+    AuraRange = 35,
+    AuraInterval = 0.05,
     ChestSpeed = 300,           -- studs/giây khi bay tới rương/đảo
     FruitFlySpeed = 300,        -- studs/giây khi bay tới trái
 }
@@ -203,11 +205,6 @@ local notify = function() end
 local function humanoid()
     local char = LocalPlayer.Character
     return char and char:FindFirstChildOfClass("Humanoid"), char
-end
-
-local function isPlayerModel(model)
-    return model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) ~= nil
-        or Players:FindFirstChild(model.Name) ~= nil
 end
 
 ---------------------------------------------------------------- FPS BOOSTER
@@ -458,62 +455,151 @@ connect(LocalPlayer.Idled, function()
     end)
 end)
 
----------------------------------------------------------------- NGẮM (chỉ NPC)
-local Aim = { on = false, target = nil, humanoids = {} }
+---------------------------------------------------------------- NGẮM PLAYER + FAST ATTACK AURA
+local Aim = {
+    on = false,
+    mode = "LowestHealth", -- LowestHealth | Nearest
+    target = nil,
+    targetHumanoid = nil,
+    targetPart = nil,
+}
 
-local function trackHumanoid(obj)
-    if obj:IsA("Humanoid") then Aim.humanoids[obj] = true end
+local function isOpponent(player)
+    if not player or player == LocalPlayer then return false end
+    if LocalPlayer.Team ~= nil and player.Team ~= nil and player.Team == LocalPlayer.Team then
+        return false
+    end
+    return true
 end
-for _, obj in ipairs(Workspace:GetDescendants()) do trackHumanoid(obj) end
-connect(Workspace.DescendantAdded, trackHumanoid)
-connect(Workspace.DescendantRemoving, function(obj) Aim.humanoids[obj] = nil end)
 
--- trả về (bộ phận, khoảng cách tới tâm) nếu NPC hợp lệ
-local function aimCandidate(hum, camera)
-    local model = hum.Parent
-    if not model or hum.Health <= 0 or isPlayerModel(model) then return end
-    local part = model:FindFirstChild(Config.AimTargetPart) or model:FindFirstChild("HumanoidRootPart")
-    if not part then return end
+-- Trả về dữ liệu mục tiêu hợp lệ; requireFov=false được Aura dùng để quét quanh nhân vật.
+local function aimCandidate(player, camera, requireFov)
+    if not isOpponent(player) then return end
+    local model = player.Character
+    if not model then return end
+
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return end
+
+    local root = model:FindFirstChild("HumanoidRootPart")
+    local part = model:FindFirstChild(Config.AimTargetPart) or root
+    if not part or not part:IsA("BasePart") then return end
+
+    local localChar = LocalPlayer.Character
+    local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
+    if not localRoot then return end
+
     local screen, visible = camera:WorldToViewportPoint(part.Position)
-    if not visible then return end
+    if requireFov and not visible then return end
     local view = camera.ViewportSize
     local dx, dy = screen.X - view.X / 2, screen.Y - view.Y / 2
-    local distance = math.sqrt(dx * dx + dy * dy)
-    if distance > Config.AimFov then return end
+    local screenDistance = math.sqrt(dx * dx + dy * dy)
+    if requireFov and screenDistance > Config.AimFov then return end
+
+    local targetPosition = root and root.Position or part.Position
+    local worldDistance = (targetPosition - localRoot.Position).Magnitude
     if Config.AimWallCheck then
         local ignore = { model }
-        if LocalPlayer.Character then ignore[#ignore + 1] = LocalPlayer.Character end
+        if localChar then ignore[#ignore + 1] = localChar end
         local params = RaycastParams.new()
         params.FilterType = Enum.RaycastFilterType.Exclude
         params.FilterDescendantsInstances = ignore
         local origin = camera.CFrame.Position
         if Workspace:Raycast(origin, part.Position - origin, params) then return end
     end
-    return part, distance
+
+    local maxHealth = math.max(hum.MaxHealth, 1)
+    return {
+        player = player,
+        humanoid = hum,
+        part = part,
+        health = hum.Health,
+        healthRatio = hum.Health / maxHealth,
+        worldDistance = worldDistance,
+        screenDistance = screenDistance,
+    }
+end
+
+local function selectPlayerTarget(camera, requireFov, maxRange)
+    if not camera then return nil end
+    local best
+    for _, player in ipairs(Players:GetPlayers()) do
+        local candidate = aimCandidate(player, camera, requireFov)
+        if candidate and (not maxRange or candidate.worldDistance <= maxRange) then
+            local better = false
+            if not best then
+                better = true
+            elseif Aim.mode == "LowestHealth" then
+                if candidate.healthRatio ~= best.healthRatio then
+                    better = candidate.healthRatio < best.healthRatio
+                elseif candidate.health ~= best.health then
+                    better = candidate.health < best.health
+                else
+                    better = candidate.worldDistance < best.worldDistance
+                end
+            else -- Nearest
+                if candidate.worldDistance ~= best.worldDistance then
+                    better = candidate.worldDistance < best.worldDistance
+                else
+                    better = candidate.screenDistance < best.screenDistance
+                end
+            end
+            if better then best = candidate end
+        end
+    end
+    return best
 end
 
 local function aimStep()
     local camera = Workspace.CurrentCamera
-    if not Aim.on or not camera then
-        Aim.target = nil
+    if not camera then
+        Aim.target, Aim.targetHumanoid, Aim.targetPart = nil, nil, nil
         return
     end
-    local part = Aim.target and Aim.humanoids[Aim.target] and aimCandidate(Aim.target, camera)
-    if not part then
-        Aim.target = nil
-        local best
-        for hum in pairs(Aim.humanoids) do
-            local candidate, distance = aimCandidate(hum, camera)
-            if candidate and (not best or distance < best) then
-                best, part, Aim.target = distance, candidate, hum
-            end
-        end
-    end
-    if part then
-        camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(camera.CFrame.Position, part.Position), Config.AimSmooth)
+
+    local selected = selectPlayerTarget(camera, true)
+    Aim.target = selected and selected.player or nil
+    Aim.targetHumanoid = selected and selected.humanoid or nil
+    Aim.targetPart = selected and selected.part or nil
+
+    if Aim.on and selected then
+        camera.CFrame = camera.CFrame:Lerp(
+            CFrame.lookAt(camera.CFrame.Position, selected.part.Position),
+            Config.AimSmooth
+        )
     end
 end
 RunService:BindToRenderStep("BdzAim", Enum.RenderPriority.Camera.Value + 1, aimStep)
+
+-- Aura chỉ kích hoạt Tool đang cầm khi có người chơi đối thủ trong bán kính.
+-- Sử dụng hành động Activate bình thường của Tool, không gọi RemoteEvent tự chế.
+local Aura = { on = false, loop = nil }
+
+local function stopAura()
+    Aura.on = false
+    if Aura.loop then
+        pcall(task.cancel, Aura.loop)
+        Aura.loop = nil
+    end
+end
+
+local function startAura()
+    if Aura.on then return end
+    Aura.on = true
+    Aura.loop = task.spawn(function()
+        while Aura.on do
+            local camera = Workspace.CurrentCamera
+            local selected = selectPlayerTarget(camera, false, Config.AuraRange)
+            local character = LocalPlayer.Character
+            local tool = character and character:FindFirstChildOfClass("Tool")
+            if selected and tool and tool.Parent == character then
+                pcall(function() tool:Activate() end)
+            end
+            task.wait(math.max(0.03, Config.AuraInterval))
+        end
+        Aura.loop = nil
+    end)
+end
 
 ---------------------------------------------------------------- AUTO RƯƠNG + HÀM DÙNG CHUNG (Blox Fruits sea 1, 2, 3)
 local AutoChest, startChest, currentSea, beli
@@ -1058,21 +1144,58 @@ do
     local ICON = Config.IconAsset
     if ICON == "" then
         local toAsset = getcustomasset or getsynasset
-        if writefile and toAsset then
-            pcall(function()
+        if type(writefile) == "function" and type(toAsset) == "function" then
+            local ok, asset = pcall(function()
                 writefile("BdzHub_icon.jpg", decodeBase64(ICON_B64))
-                ICON = toAsset("BdzHub_icon.jpg")
+                return toAsset("BdzHub_icon.jpg")
             end)
+            if ok and type(asset) == "string" and asset ~= "" then
+                ICON = asset
+            end
         end
     end
 
     function applyIcon(parent, radius, fallbackSize)
-        if ICON ~= "" then
-            corner(new("ImageLabel", { Image = ICON, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-                ScaleType = Enum.ScaleType.Crop }, parent), radius)
-        else
-            text(parent, "Bdz", fallbackSize, { Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Center })
-        end
+        -- Luôn có biểu tượng dự phòng để nút không bị trống khi ảnh không tải được.
+        local fallback = text(parent, "Bdz", fallbackSize, {
+            Font = Enum.Font.GothamBlack,
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            ZIndex = parent.ZIndex + 1,
+        })
+
+        if ICON == "" then return end
+
+        local ok, image = pcall(function()
+            return new("ImageLabel", {
+                Image = ICON,
+                BackgroundTransparency = 1,
+                ImageTransparency = 0,
+                Size = UDim2.fromScale(1, 1),
+                ScaleType = Enum.ScaleType.Crop,
+                ZIndex = parent.ZIndex + 2,
+                Active = false,
+            }, parent)
+        end)
+        if not ok or not image then return end
+        corner(image, radius)
+
+        -- Chỉ ẩn chữ dự phòng sau khi Roblox xác nhận ảnh đã tải xong.
+        task.spawn(function()
+            local deadline = os.clock() + 5
+            repeat
+                local loaded = false
+                pcall(function() loaded = image.IsLoaded end)
+                if loaded then
+                    if fallback.Parent then fallback:Destroy() end
+                    return
+                end
+                task.wait(0.1)
+            until os.clock() >= deadline or not image.Parent
+
+            -- Ảnh lỗi/không tải được: bỏ ImageLabel, giữ chữ Bdz.
+            if image.Parent then image:Destroy() end
+        end)
     end
 end
 
@@ -1845,7 +1968,7 @@ end)()
 local infoPage = addPage("Thông tin", "Info")
 local playerPage = addPage("Người chơi", "LocalPlayer")
 local graphicsPage = addPage("Đồ họa / FPS", "Graphics / FPS")
-local aimPage = addPage("Ngắm NPC", "NPC aim")
+local aimPage = addPage("Ngắm Player", "Player aim")
 local bloxPage = addPage("Blox Fruits", "Blox Fruits")
 local eggPage = addPage("Auto Egg", "Auto Egg")
 local musicPage = addPage("Nhạc", "Music")
@@ -1903,9 +2026,9 @@ addButton(smart, "Tắt tất cả FPS", "Disable all FPS", function()
     set3d(false)
 end)
 
--- Ngắm NPC
-local aimCard = addCard(aimPage, "left", "Ngắm NPC", "NPC aim")
-addToggle(aimCard, "Bật aim NPC", "Enable NPC aim", false, function(on)
+-- Ngắm Player
+local aimCard = addCard(aimPage, "left", "Ngắm Player", "Player aim")
+addToggle(aimCard, "Bật aim người chơi", "Enable player aim", false, function(on)
     Aim.on = on
     fovCircle.Visible = on
 end)
@@ -1913,8 +2036,24 @@ addSlider(aimCard, "Bán kính FOV", "FOV radius", "AimFov", 10, 200, 5, functio
     fovCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
 addSlider(aimCard, "Độ bám", "Smoothness", "AimSmooth", 0.05, 1, 0.05)
-local aimOptions = addCard(aimPage, "right", "Tùy chọn", "Options")
-addToggle(aimOptions, "Kiểm tra tường", "Wall check", true, function(on) Config.AimWallCheck = on end)
+local aimOptions = addCard(aimPage, "right", "Tùy chọn Aim", "Aim options")
+local setAimMode = addDropdown(aimOptions, "Ưu tiên mục tiêu", "Target priority", {
+    "Máu thấp nhất", "Gần nhất"
+}, function(index)
+    Aim.mode = index == 1 and "LowestHealth" or "Nearest"
+    Aim.target = nil
+end)
+setAimMode(1, true)
+addToggle(aimOptions, "Kiểm tra tường", "Wall check", true, function(on)
+    Config.AimWallCheck = on
+end)
+
+local auraCard = addCard(aimPage, "right", "Fast Attack Aura", "Fast Attack Aura")
+addToggle(auraCard, "Bật Fast Attack Aura", "Enable Fast Attack Aura", false, function(on)
+    if on then startAura() else stopAura() end
+end)
+addSlider(auraCard, "Bán kính Aura", "Aura range", "AuraRange", 8, 60, 2)
+addSlider(auraCard, "Khoảng nghỉ đánh", "Attack interval", "AuraInterval", 0.03, 0.20, 0.01)
 
 -- Blox Fruits (Rương + ESP + Bay đến trái)
 local chestCard = addCard(bloxPage, "left", "Auto nhặt rương", "Auto chest")
@@ -2158,6 +2297,7 @@ local function cleanup()
     if closed then return end
     closed = true
     Aim.on, AntiAfk.on = false, false
+    stopAura()
     AutoChest.onStop = nil
     AutoChest.stop()
     stopFruitFly(true)
